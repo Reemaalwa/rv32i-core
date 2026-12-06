@@ -1,0 +1,42 @@
+rv32i-core development log
+==========================
+
+2026-12-06
+----------
+Project started. Wrote PROJECT.md (45-step plan: building blocks,
+single-cycle core, Python assembler + golden-model ISS + random lockstep
+testing, 5-stage pipeline, docs/CI) and README with goals.
+
+Steps completed: 1, 2, 3 (3/45).
+
+Commits:
+- docs: project plan and README.
+- alu: add/sub/and/or/xor with zero flag + self-checking testbench.
+  Also sets up the Makefile flow: every tb/tb_*.sv is compiled with
+  iverilog -g2012 -Wall against all of rtl/, run with vvp, and a failure
+  calls $fatal so vvp (and make) exit non-zero.
+- alu: shifts (sll/srl/sra) and slt/sltu. Shift amount is b[4:0] per the
+  ISA. Added .gitattributes to force LF line endings.
+- regfile: 32x32 register file, 2 async read ports, 1 sync write port,
+  synchronous reset, x0 hardwired to zero.
+
+Tests: make test passes. tb_alu 5659 checks (19 hand-computed directed
+cases, all 10 ops x 8x8 edge values, 5000 seeded random vectors).
+tb_regfile 4261 checks (reset, x0 write ignored, write visible only after
+the clock edge, we=0 holds, both ports independent, 2000 random cycles
+against a shadow array). Mutation-checked both: breaking XOR or ignoring
+write-enable makes the tests fail as they should.
+
+Design decisions:
+- Icarus Verilog 12 is the target simulator, so the code avoids
+  unsupported SV features (unpacked-array localparams, whole-array
+  assignment, void' casts, constant part-selects inside always_comb).
+- ALU op codes live in rtl/rv32i_defs.svh as `defines so the testbenches
+  and the decoder share one definition.
+- The ALU testbench's reference model implements shifts with bit loops and
+  SLT with sign-bit logic, so it doesn't just repeat the RTL expressions.
+- No write-before-read bypass in the regfile yet; it's planned as its own
+  step when the pipeline needs it.
+
+Next: step 4 immediate generator (I/S/B/U/J), step 5 decoder/control
+unit, step 6 branch comparator.

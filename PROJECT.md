@@ -20,7 +20,7 @@ Run everything with `make test`.
 ### Building blocks
 - [x] 1. ALU: add/sub/and/or/xor + zero flag, self-checking testbench, Makefile `test` target
 - [x] 2. ALU: shifts (sll/srl/sra) and set-less-than (slt/sltu) + tests
-- [ ] 3. Register file: 2 async read ports, 1 sync write port, x0 hardwired to zero + testbench
+- [x] 3. Register file: 2 async read ports, 1 sync write port, x0 hardwired to zero + testbench
 - [ ] 4. Immediate generator for I/S/B/U/J formats + testbench
 - [ ] 5. Instruction decoder / main control unit for all RV32I opcodes + testbench
 - [ ] 6. Branch comparator (beq/bne/blt/bge/bltu/bgeu) + testbench

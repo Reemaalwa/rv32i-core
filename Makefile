@@ -9,7 +9,7 @@ IVFLAGS  := -g2012 -Wall -Irtl
 
 RTL   := $(wildcard rtl/*.sv)
 HDRS  := $(wildcard rtl/*.svh)
-TESTS := tb_alu
+TESTS := tb_alu tb_regfile
 
 .PHONY: test clean $(TESTS)
 
