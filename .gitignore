@@ -1,0 +1,4 @@
+build/*
+!build/.gitkeep
+*.vcd
+__pycache__/
