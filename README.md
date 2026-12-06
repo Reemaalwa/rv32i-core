@@ -34,7 +34,7 @@ Requires `iverilog` / `vvp` (Icarus Verilog 11+) and GNU make.
 
 See [PROJECT.md](PROJECT.md) for the full 45-step plan.
 
-- [ ] Building blocks (0/8)
+- [ ] Building blocks (1/8): ALU add/sub/logic
 - [ ] Single-cycle core (0/7)
 - [ ] Software tooling (0/13)
 - [ ] Pipelined core (0/12)
