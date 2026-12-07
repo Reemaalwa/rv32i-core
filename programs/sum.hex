@@ -1,0 +1,14 @@
+// sum.hex: x2 = 10 + 9 + ... + 1, stored to and reloaded from 0x1000,
+// then ECALL. Hand-encoded (the assembler arrives in step 16).
+00A00093  // 00: addi  x1, x0, 10      n
+00000113  // 04: addi  x2, x0, 0       sum
+00110133  // 08: add   x2, x2, x1      loop:
+FFF08093  // 0c: addi  x1, x1, -1
+FE009CE3  // 10: bne   x1, x0, loop
+000011B7  // 14: lui   x3, 0x1         x3 = 0x1000
+0021A023  // 18: sw    x2, 0(x3)
+0FF0000F  // 1c: fence
+0001A203  // 20: lw    x4, 0(x3)
+00000297  // 24: auipc x5, 0           x5 = 0x24
+00000073  // 28: ecall                 halt
+00100313  // 2c: addi  x6, x0, 1       never executed

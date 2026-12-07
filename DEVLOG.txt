@@ -185,3 +185,54 @@ Design decisions:
 
 Next: step 13 LUI/AUIPC, step 14 ECALL/EBREAK halt and FENCE as NOP,
 step 15 core-level harness that loads a hex file and runs to halt.
+
+2026-12-07 (03:57 run)
+----------------------
+Steps completed: 13, 14, 15 (15/45). The single-cycle core section is
+done: the core runs every RV32I instruction and halts on ECALL/EBREAK.
+
+Commits:
+- core_sc: LUI/AUIPC verified. No new hardware was needed: the decoder
+  already picks ALU operand A = 0 (LUI) or pc (AUIPC) with the
+  U-immediate as operand B. tb_core_sc gained both ops in its encoder
+  and model, a directed program (edge upper immediates, auipc with
+  zero/positive/negative offsets, lui+addi where bit 11 of the low part
+  forces the +1 upper fix-up, auipc+jalr) and random LUI/AUIPC.
+- core_sc: ECALL/EBREAK halt. New `halt` output, high while the current
+  instruction is ECALL or EBREAK; the PC holds on it so the core stays
+  parked with no further writes until reset. FENCE stays a NOP.
+  tb_core_sc checks halt every cycle, runs 3 extra cycles after each
+  halt to check nothing moves, has directed ECALL/EBREAK programs, adds
+  FENCE to the random mix and ends every random program with ECALL.
+- tb_core_run: run harness for program files. Plusargs +imem, +dmem,
+  +max_cycles, +expect (check "pc", "x<n>", "mem <addr>" lines) and
+  +dump (write pc + x1..x31 in the same format). Two hand-encoded
+  programs in programs/ (sum 1..10 with lui/sw/fence/lw/auipc/ecall;
+  array sum from a .dmem image ending in ebreak) run in make test.
+  `make run PROG=...` runs any image. This commit includes this entry.
+
+Tests: make test passes, 11 testbench runs (was 9). tb_core_sc 411621
+checks, 10 halts (2 directed + 8 random). sum.hex halts after 37
+instructions and array_sum.hex after 24, as counted by hand.
+Mutation checks: AUIPC with operand A = 0 -> 14753 failures; LUI with
+operand A = rs1 -> 17167; PC not frozen on halt -> 92.
+Harness checks: a wrong expectation file failed with all 4 bad lines
+reported (register, pc, memory, unparsable line) and make exited
+non-zero; a "jal x0, 0" spin program failed with the cycle-limit
+message; a +dump file re-read as +expect passed with 32 checks.
+
+Design decisions:
+- Halt is a parked PC rather than a sticky flag: fewer state bits, and
+  halt is simply "the current instruction is ECALL/EBREAK", which the
+  pipeline can reuse when the instruction reaches a later stage.
+- The harness reads expectation files line by line with $fgets into a
+  packed vector (Icarus needs that), then parses with $sscanf.
+- Icarus prints "Not enough words" for every hex file shorter than
+  imem; giving $readmemh a start address did not silence it. Left for
+  step 41 (warning-clean build).
+- My first lui+addi test value was wrong (-0x988 does not fit in a 12-
+  bit immediate). The model and RTL agreed; only the hand-written
+  expectation failed, so it was replaced with 0x12345878.
+
+Next: step 16 Python assembler (all RV32I + labels + pseudo-ops),
+step 17 assembler unit tests, step 18 arithmetic/logic program test.

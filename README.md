@@ -20,6 +20,8 @@ A RISC-V RV32I CPU in SystemVerilog, verified entirely in simulation.
 rtl/   synthesizable SystemVerilog
 tb/    self-checking testbenches
 tb/data/  memory images used by the testbenches
+programs/ program images (.hex), optional data images (.dmem) and
+          expected final states (.expect) run by `make test`
 build/ simulation outputs (ignored by git)
 ```
 
@@ -39,6 +41,31 @@ make build/tb_core_sc.vvp
 vvp -n build/tb_core_sc.vvp +seed=1234
 ```
 
+### Running a program on the core
+
+`tb/tb_core_run.sv` loads a program image, runs the single-cycle core until
+it executes ECALL or EBREAK, prints the registers and optionally checks or
+dumps the final state:
+
+```
+make run PROG=programs/sum.hex
+make run PROG=programs/array_sum.hex DMEM=programs/array_sum.dmem \
+         EXPECT=programs/array_sum.expect
+make run PROG=my.hex DUMP=build/my.state    # write pc + x1..x31
+```
+
+Expectation files list only what should be checked, one item per line:
+
+```
+pc 00000028          # halted here
+x2 00000037          # register value
+mem 1000 00000037    # 32-bit word at a byte address
+```
+
+Every `programs/<name>.hex` with a matching `.expect` file runs as part of
+`make test` (`make prog_<name>` runs one). A run fails if the program does
+not halt within `+max_cycles` (default 100000) or any expectation is wrong.
+
 ## Progress
 
 See [PROJECT.md](PROJECT.md) for the full 45-step plan.
@@ -49,12 +76,13 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       comparator, instruction memory (`$readmemh` image or `+imem=` plusarg),
       little-endian data memory (byte/half/word stores, signed and unsigned
       loads)
-- [ ] Single-cycle core (6/7): datapath runs all R-type and I-type ALU
-      instructions, every load and store width, all six conditional
-      branches, JAL/JALR and LUI/AUIPC; ECALL/EBREAK halt the core
-      (`halt` output, PC parked) and FENCE is a NOP; checked cycle-by-cycle
-      (PC + all registers) and at the end (whole data memory) against a
-      reference model on directed and random programs
+- [x] Single-cycle core (7/7): runs every RV32I instruction (all R-type
+      and I-type ALU instructions, every load and store width, all six
+      conditional branches, JAL/JALR, LUI/AUIPC); ECALL/EBREAK halt the core
+      (`halt` output, PC parked) and FENCE is a NOP. Checked cycle-by-cycle
+      (halt, PC + all registers) and at the end (whole data memory) against
+      a reference model on directed and random programs, plus a harness
+      that runs program files to halt and checks their final state
 - [ ] Software tooling (0/13)
 - [ ] Pipelined core (0/12)
 - [ ] Quality and docs (0/5)

@@ -34,7 +34,7 @@ Run everything with `make test`.
 - [x] 12. Datapath: JAL / JALR
 - [x] 13. Datapath: LUI / AUIPC
 - [x] 14. ECALL/EBREAK halt signal, FENCE treated as NOP
-- [ ] 15. Core-level testbench harness: load hex, run to halt, dump/check registers
+- [x] 15. Core-level testbench harness: load hex, run to halt, dump/check registers
 
 ### Software tooling
 - [ ] 16. Python assembler for RV32I (all base instructions, labels, common pseudo-ops)

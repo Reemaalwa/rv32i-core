@@ -1,0 +1,6 @@
+// Initial data memory for array_sum.hex ($readmemh word addresses).
+@40       // byte address 0x100
+00000001
+00000010
+00000100
+FFFFFFF0  // -16

@@ -1,0 +1,189 @@
+// Core-level run harness: load a program, run it to halt, dump and check.
+//
+// Unlike tb_core_sc (which builds its programs inside the testbench), this
+// harness runs any program image from disk, so programs from the assembler
+// and the benchmarks can all go through the same entry point.
+//
+// Plusargs:
+//   +imem=<file>      program image for $readmemh (required; loaded by imem)
+//   +dmem=<file>      initial data memory image for $readmemh (optional)
+//   +max_cycles=<n>   give up after n cycles (default 100000)
+//   +expect=<file>    check the final state against an expectation file
+//   +dump=<file>      write the final state in the expectation-file format
+//   +quiet            do not print the register table
+//
+// Expectation / dump file format, one item per line, `#` starts a comment:
+//   x<n> <hex>          register x<n> (1..31) holds this value
+//   pc <hex>            the core halted at this pc
+//   mem <addr> <hex>    32-bit word at this (word-aligned) byte address
+// Lines not mentioned are not checked. A dump lists pc and all 31
+// registers, so it can be trimmed into an expectation file.
+//
+// The run passes when the core reaches ECALL/EBREAK (`halt`) within the
+// cycle limit and every expectation holds; otherwise it ends with $fatal,
+// so make sees a failure.
+module tb_core_run;
+    localparam int IMEM_WORDS = 4096;      // 16 KiB
+    localparam int DMEM_WORDS = 4096;      // 16 KiB
+
+    logic        clk = 0, rst = 1;
+    logic [31:0] imem_addr, imem_rdata;
+    logic [31:0] dmem_addr, dmem_wdata, dmem_rdata;
+    logic [2:0]  dmem_funct3;
+    logic        dmem_we, dmem_re, halt;
+
+    core_sc dut (
+        .clk(clk), .rst(rst), .imem_addr(imem_addr), .imem_rdata(imem_rdata),
+        .dmem_addr(dmem_addr), .dmem_wdata(dmem_wdata),
+        .dmem_funct3(dmem_funct3), .dmem_we(dmem_we), .dmem_re(dmem_re),
+        .dmem_rdata(dmem_rdata), .halt(halt)
+    );
+    imem #(.DEPTH(IMEM_WORDS)) im (.addr(imem_addr), .rdata(imem_rdata));
+    dmem #(.DEPTH(DMEM_WORDS)) dm (
+        .clk(clk), .we(dmem_we), .funct3(dmem_funct3), .addr(dmem_addr),
+        .wdata(dmem_wdata), .rdata(dmem_rdata)
+    );
+
+    always #5 clk = ~clk;
+
+    string imem_file, dmem_file, expect_file, dump_file;
+    int    max_cycles = 100000;
+    int    errors = 0, checks = 0;
+
+    function automatic logic [31:0] reg_val(input int r);
+        return (r == 0) ? 32'd0 : dut.rf.regs[r];
+    endfunction
+
+    function automatic logic [31:0] mem_word(input logic [31:0] addr);
+        return (addr / 4 < DMEM_WORDS) ? dm.mem[addr / 4] : 32'd0;
+    endfunction
+
+    // True if s holds only spaces, tabs and line endings.
+    function automatic bit is_blank(input string s);
+        for (int i = 0; i < s.len(); i++)
+            if (s[i] != " " && s[i] != "\t" && s[i] != "\n" && s[i] != "\r")
+                return 0;
+        return 1;
+    endfunction
+
+    // Drop everything from the first `#`.
+    function automatic string strip_comment(input string s);
+        for (int i = 0; i < s.len(); i++)
+            if (s[i] == "#") begin
+                if (i == 0) return "";
+                return s.substr(0, i - 1);
+            end
+        return s;
+    endfunction
+
+    task automatic fail(input string msg);
+        errors++;
+        $display("FAIL %s", msg);
+    endtask
+
+    // Icarus' $fgets only fills a packed vector (right-justified, unused
+    // leading bytes zero); turn that into a string without the line ending.
+    localparam int LINE_MAX = 256;
+    function automatic string vec_to_string(input logic [8*LINE_MAX-1:0] raw);
+        string s;
+        logic [7:0] c;
+        s = "";
+        for (int i = LINE_MAX - 1; i >= 0; i--) begin
+            c = raw[8*i +: 8];
+            if (c != 8'd0 && c != 8'h0A && c != 8'h0D)
+                s = $sformatf("%s%c", s, c);
+        end
+        return s;
+    endfunction
+
+    task automatic check_expectations(input string file);
+        int          fd, lineno, r;
+        logic [8*LINE_MAX-1:0] raw;
+        string       body;
+        logic [31:0] a, v;
+        fd = $fopen(file, "r");
+        if (fd == 0) $fatal(1, "tb_core_run: cannot open expect file %s", file);
+        lineno = 0;
+        raw = '0;
+        while ($fgets(raw, fd) > 0) begin
+            lineno++;
+            body = strip_comment(vec_to_string(raw));
+            raw = '0;
+            if (!is_blank(body)) checks++;
+            if (is_blank(body)) begin
+                // comment or empty line
+            end else if ($sscanf(body, "x%d %h", r, v) == 2 && r >= 1 && r <= 31) begin
+                if (reg_val(r) !== v)
+                    fail($sformatf("%s:%0d: x%0d=%h, expected %h", file,
+                                   lineno, r, reg_val(r), v));
+            end else if ($sscanf(body, "pc %h", v) == 1) begin
+                if (dut.pc !== v)
+                    fail($sformatf("%s:%0d: pc=%h, expected %h", file, lineno,
+                                   dut.pc, v));
+            end else if ($sscanf(body, "mem %h %h", a, v) == 2) begin
+                if (a[1:0] != 2'b00 || a / 4 >= DMEM_WORDS)
+                    fail($sformatf("%s:%0d: bad mem address %h", file, lineno, a));
+                else if (mem_word(a) !== v)
+                    fail($sformatf("%s:%0d: mem[%h]=%h, expected %h", file,
+                                   lineno, a, mem_word(a), v));
+            end else
+                fail($sformatf("%s:%0d: cannot parse \"%s\"", file, lineno, body));
+        end
+        $fclose(fd);
+    endtask
+
+    task automatic write_dump(input string file);
+        int fd;
+        fd = $fopen(file, "w");
+        if (fd == 0) $fatal(1, "tb_core_run: cannot write dump file %s", file);
+        $fdisplay(fd, "# final state of %s", imem_file);
+        $fdisplay(fd, "pc %h", dut.pc);
+        for (int r = 1; r < 32; r++) $fdisplay(fd, "x%0d %h", r, reg_val(r));
+        $fclose(fd);
+    endtask
+
+    task automatic print_regs();
+        for (int r = 0; r < 32; r += 4)
+            $display("  x%-2d %h   x%-2d %h   x%-2d %h   x%-2d %h",
+                     r, reg_val(r), r + 1, reg_val(r + 1),
+                     r + 2, reg_val(r + 2), r + 3, reg_val(r + 3));
+    endtask
+
+    initial begin
+        int cycles;
+        if (!$value$plusargs("imem=%s", imem_file))
+            $fatal(1, "tb_core_run: no program, use +imem=<file.hex>");
+        if ($value$plusargs("max_cycles=%d", max_cycles))
+            $display("tb_core_run: cycle limit %0d", max_cycles);
+        #1;     // after the memories' own initial blocks
+        if ($value$plusargs("dmem=%s", dmem_file))
+            $readmemh(dmem_file, dm.mem);
+
+        rst = 1;
+        @(posedge clk); @(posedge clk);
+        @(negedge clk) rst = 0;
+        cycles = 0;
+        while (!halt && cycles < max_cycles) begin
+            @(negedge clk);
+            cycles++;
+        end
+
+        if (!halt)
+            fail($sformatf("%s: no ECALL/EBREAK within %0d cycles (pc=%h)",
+                           imem_file, max_cycles, dut.pc));
+        else
+            $display("tb_core_run: %s halted at pc=%h after %0d instructions",
+                     imem_file, dut.pc, cycles);
+        if (!$test$plusargs("quiet")) print_regs();
+
+        if ($value$plusargs("dump=%s", dump_file)) write_dump(dump_file);
+        if ($value$plusargs("expect=%s", expect_file))
+            check_expectations(expect_file);
+
+        if (errors == 0)
+            $display("PASS tb_core_run %s (%0d checks)", imem_file, checks);
+        else
+            $fatal(1, "tb_core_run: %s: %0d errors", imem_file, errors);
+        $finish;
+    end
+endmodule

@@ -1,0 +1,9 @@
+# Expected final state of sum.hex
+pc 00000028
+x1 00000000
+x2 00000037   # 55
+x3 00001000
+x4 00000037   # reloaded from memory
+x5 00000024
+x6 00000000   # after the ecall: must not run
+mem 1000 00000037

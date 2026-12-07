@@ -1,0 +1,12 @@
+// array_sum.hex: add the 4 words at 0x100 (from array_sum.dmem), store the
+// total just past the array, then EBREAK. Hand-encoded.
+10000093  // 00: addi  x1, x0, 0x100   pointer
+00400113  // 04: addi  x2, x0, 4       count
+00000193  // 08: addi  x3, x0, 0       total
+0000A203  // 0c: lw    x4, 0(x1)       loop:
+004181B3  // 10: add   x3, x3, x4
+00408093  // 14: addi  x1, x1, 4
+FFF10113  // 18: addi  x2, x2, -1
+FE0118E3  // 1c: bne   x2, x0, loop
+0030A023  // 20: sw    x3, 0(x1)       [0x110] = total
+00100073  // 24: ebreak                halt

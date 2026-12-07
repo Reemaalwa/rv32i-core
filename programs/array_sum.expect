@@ -1,0 +1,9 @@
+# Expected final state of array_sum.hex (with array_sum.dmem)
+pc 00000024
+x1 00000110
+x2 00000000
+x3 00000101   # 1 + 0x10 + 0x100 - 0x10
+x4 fffffff0   # last element loaded
+mem 100 00000001   # input left untouched
+mem 10c fffffff0
+mem 110 00000101   # stored total
