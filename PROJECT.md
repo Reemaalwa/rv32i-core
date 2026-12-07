@@ -25,7 +25,7 @@ Run everything with `make test`.
 - [x] 5. Instruction decoder / main control unit for all RV32I opcodes + testbench
 - [x] 6. Branch comparator (beq/bne/blt/bge/bltu/bgeu) + testbench
 - [x] 7. Instruction memory with `$readmemh` program loading
-- [ ] 8. Data memory with byte/half/word stores and sign/zero-extended loads + testbench
+- [x] 8. Data memory with byte/half/word stores and sign/zero-extended loads + testbench
 
 ### Single-cycle core
 - [ ] 9. Single-cycle datapath: R-type and I-type ALU instructions
