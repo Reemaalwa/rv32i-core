@@ -23,7 +23,7 @@ Run everything with `make test`.
 - [x] 3. Register file: 2 async read ports, 1 sync write port, x0 hardwired to zero + testbench
 - [x] 4. Immediate generator for I/S/B/U/J formats + testbench
 - [x] 5. Instruction decoder / main control unit for all RV32I opcodes + testbench
-- [ ] 6. Branch comparator (beq/bne/blt/bge/bltu/bgeu) + testbench
+- [x] 6. Branch comparator (beq/bne/blt/bge/bltu/bgeu) + testbench
 - [ ] 7. Instruction memory with `$readmemh` program loading
 - [ ] 8. Data memory with byte/half/word stores and sign/zero-extended loads + testbench
 

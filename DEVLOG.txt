@@ -40,3 +40,51 @@ Design decisions:
 
 Next: step 4 immediate generator (I/S/B/U/J), step 5 decoder/control
 unit, step 6 branch comparator.
+
+2026-12-06 (evening run)
+------------------------
+Steps completed: 4, 5, 6 (6/45).
+
+Commits:
+- immgen: I/S/B/U/J immediate generator. The testbench works backwards:
+  it encodes a known immediate into otherwise-random instruction bits
+  following the ISA layout, then checks the decoded value. Covers 11 real
+  assembler encodings, edge values, a walking one through every bit, and
+  2000 random values per format.
+- decoder: main control unit for all 40 RV32I instructions. Outputs ALU
+  op, operand A select (rs1/pc/zero), operand B select (rs2/imm),
+  immediate format, write-back select (alu/mem/pc+4), mem read/write and
+  branch/jal/jalr/halt flags. Anything outside RV32I (CSRs, FENCE.I,
+  RV32M, WFI, bad funct7, all-zero word) is flagged illegal and has all
+  side-effect signals forced to 0.
+  The testbench uses a riscv-opcodes-style (mask, match) table with the
+  expected control vector per instruction: 200 random variants of each
+  instruction, a sweep of every opcode x funct3 x funct7 class, and 20000
+  random words.
+- branch_cmp: beq/bne/blt/bge/bltu/bgeu. Reference model computes the
+  condition from subtraction flags (borrow, N xor V) rather than
+  Verilog's signed/unsigned compare.
+
+Tests: make test passes, 5 testbenches, no -Wall warnings.
+tb_immgen 10194 checks, tb_decoder 52587, tb_branch_cmp 96805 (plus the
+unchanged tb_alu 5659 and tb_regfile 4261).
+Mutation checks: swapping two B-immediate bits -> 1870 failures;
+accepting slli with funct7=0100000 -> caught (the first version of the
+sweep caught it only once, so the sweep was made 4x denser and now
+catches it 4 times); blt using an unsigned compare -> 4580 failures.
+
+Design decisions:
+- The ALU computes every address/target: pc+imm for branches and JAL,
+  rs1+imm for JALR (the datapath clears bit 0) and loads/stores, 0+imm
+  for LUI. A separate pc+4 adder feeds the link register. This keeps the
+  single-cycle datapath to one adder plus the ALU.
+- Load/store width and branch type come straight from funct3, so the
+  decoder doesn't re-encode them.
+- Decoder defaults are pinned (IMM_I, ADD, rs1, rs2, ALU write-back), so
+  the testbench can compare the whole control vector exactly with no
+  don't-cares.
+- Field extraction is done with continuous assigns outside always_comb
+  to stay warning-clean on Icarus.
+
+Next: step 7 instruction memory ($readmemh), step 8 data memory with
+byte/half/word access, then step 9 starts the single-cycle datapath.
