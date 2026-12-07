@@ -1,0 +1,465 @@
+// Single-cycle core testbench.
+//
+// Programs are described abstractly as (op, rd, rs1, rs2, imm) lists. The
+// testbench encodes each list into instruction memory, runs the core, and
+// after every clock compares the PC and all 31 registers with a reference
+// model that executes the same abstract list (it never looks at the encoded
+// bits, so encoding mistakes in the testbench show up as mismatches too).
+// At the end of each program the whole data memory is compared with the
+// model's byte array.
+//
+// The model fetches by PC (op index = pc / 4), so programs may contain
+// control flow as soon as the core supports it.
+//
+// Sections:
+//   1. directed ALU program with hand-computed values
+//   2. directed load/store program with hand-computed values
+//   3. random programs: all ALU ops, every load and store width
+module tb_core_sc;
+    localparam int IMEM_WORDS = 1024;
+    localparam int DMEM_WORDS = 4096;
+    localparam int DMEM_BYTES = DMEM_WORDS * 4;
+    localparam int MAX_CYCLES = 20000;
+
+    typedef enum int {
+        ADD, SUB, SLL, SLT, SLTU, XOR, SRL, SRA, OR, AND,
+        ADDI, SLTI, SLTIU, XORI, ORI, ANDI, SLLI, SRLI, SRAI,
+        LB, LH, LW, LBU, LHU, SB, SH, SW,
+        NUM_OPS
+    } op_t;
+
+    // Ranges used by the random generator.
+    localparam int FIRST_ALU = ADD, NUM_ALU = SRAI - ADD + 1;
+    localparam int FIRST_LD  = LB,  NUM_LD  = LHU - LB + 1;
+    localparam int FIRST_ST  = SB,  NUM_ST  = SW - SB + 1;
+
+    // x28..x31 hold data-memory base pointers in random programs; random
+    // instructions read them but never write them.
+    localparam int FIRST_BASE = 28;
+
+    logic        clk = 0, rst = 1;
+    logic [31:0] imem_addr, imem_rdata;
+    logic [31:0] dmem_addr, dmem_wdata, dmem_rdata;
+    logic [2:0]  dmem_funct3;
+    logic        dmem_we, dmem_re;
+    int errors = 0, checks = 0;
+    int seed = 32'hC0DE_0010;
+
+    core_sc dut (
+        .clk(clk), .rst(rst), .imem_addr(imem_addr), .imem_rdata(imem_rdata),
+        .dmem_addr(dmem_addr), .dmem_wdata(dmem_wdata),
+        .dmem_funct3(dmem_funct3), .dmem_we(dmem_we), .dmem_re(dmem_re),
+        .dmem_rdata(dmem_rdata)
+    );
+    imem #(.DEPTH(IMEM_WORDS)) im (.addr(imem_addr), .rdata(imem_rdata));
+    dmem #(.DEPTH(DMEM_WORDS)) dm (
+        .clk(clk), .we(dmem_we), .funct3(dmem_funct3), .addr(dmem_addr),
+        .wdata(dmem_wdata), .rdata(dmem_rdata)
+    );
+
+    always #5 clk = ~clk;
+
+    // ---- encoding ------------------------------------------------------------
+    function automatic logic [31:0] r_type(input logic [6:0] f7,
+            input logic [4:0] rs2, input logic [4:0] rs1, input logic [2:0] f3,
+            input logic [4:0] rd);
+        return {f7, rs2, rs1, f3, rd, 7'b0110011};
+    endfunction
+
+    function automatic logic [31:0] i_type(input logic [11:0] imm,
+            input logic [4:0] rs1, input logic [2:0] f3, input logic [4:0] rd,
+            input logic [6:0] opc);
+        return {imm, rs1, f3, rd, opc};
+    endfunction
+
+    function automatic logic [31:0] s_type(input logic [11:0] imm,
+            input logic [4:0] rs2, input logic [4:0] rs1, input logic [2:0] f3);
+        return {imm[11:5], rs2, rs1, f3, imm[4:0], 7'b0100011};
+    endfunction
+
+    localparam logic [6:0] OPI = 7'b0010011, LD = 7'b0000011;
+
+    function automatic logic [31:0] encode(input op_t op, input logic [4:0] rd,
+            input logic [4:0] rs1, input logic [4:0] rs2, input logic [31:0] imm);
+        logic [11:0] i12;
+        i12 = imm[11:0];
+        case (op)
+            ADD:   return r_type(7'h00, rs2, rs1, 3'b000, rd);
+            SUB:   return r_type(7'h20, rs2, rs1, 3'b000, rd);
+            SLL:   return r_type(7'h00, rs2, rs1, 3'b001, rd);
+            SLT:   return r_type(7'h00, rs2, rs1, 3'b010, rd);
+            SLTU:  return r_type(7'h00, rs2, rs1, 3'b011, rd);
+            XOR:   return r_type(7'h00, rs2, rs1, 3'b100, rd);
+            SRL:   return r_type(7'h00, rs2, rs1, 3'b101, rd);
+            SRA:   return r_type(7'h20, rs2, rs1, 3'b101, rd);
+            OR:    return r_type(7'h00, rs2, rs1, 3'b110, rd);
+            AND:   return r_type(7'h00, rs2, rs1, 3'b111, rd);
+            ADDI:  return i_type(i12, rs1, 3'b000, rd, OPI);
+            SLTI:  return i_type(i12, rs1, 3'b010, rd, OPI);
+            SLTIU: return i_type(i12, rs1, 3'b011, rd, OPI);
+            XORI:  return i_type(i12, rs1, 3'b100, rd, OPI);
+            ORI:   return i_type(i12, rs1, 3'b110, rd, OPI);
+            ANDI:  return i_type(i12, rs1, 3'b111, rd, OPI);
+            SLLI:  return i_type({7'h00, i12[4:0]}, rs1, 3'b001, rd, OPI);
+            SRLI:  return i_type({7'h00, i12[4:0]}, rs1, 3'b101, rd, OPI);
+            SRAI:  return i_type({7'h20, i12[4:0]}, rs1, 3'b101, rd, OPI);
+            LB:    return i_type(i12, rs1, 3'b000, rd, LD);
+            LH:    return i_type(i12, rs1, 3'b001, rd, LD);
+            LW:    return i_type(i12, rs1, 3'b010, rd, LD);
+            LBU:   return i_type(i12, rs1, 3'b100, rd, LD);
+            LHU:   return i_type(i12, rs1, 3'b101, rd, LD);
+            SB:    return s_type(i12, rs2, rs1, 3'b000);
+            SH:    return s_type(i12, rs2, rs1, 3'b001);
+            SW:    return s_type(i12, rs2, rs1, 3'b010);
+            default: return 32'd0;
+        endcase
+    endfunction
+
+    // ---- reference model ---------------------------------------------------
+    logic [31:0] model_regs [0:31];
+    logic [31:0] model_pc;
+    logic [7:0]  model_mem  [0:DMEM_BYTES-1];
+
+    function automatic logic [31:0] sra32(input logic [31:0] x, input int n);
+        logic [31:0] r;
+        r = x;
+        for (int k = 0; k < n; k++) r = {r[31], r[31:1]};
+        return r;
+    endfunction
+
+    function automatic logic signed_lt(input logic [31:0] x, input logic [31:0] y);
+        if (x[31] != y[31]) return x[31];   // negative < non-negative
+        return x < y;
+    endfunction
+
+    // Out-of-range bytes read as 0 and ignore writes, like rtl/dmem.sv.
+    function automatic logic [7:0] mbyte(input logic [31:0] a);
+        return (a < DMEM_BYTES) ? model_mem[a] : 8'd0;
+    endfunction
+
+    task automatic mstore(input logic [31:0] a, input logic [7:0] b);
+        if (a < DMEM_BYTES) model_mem[a] = b;
+    endtask
+
+    task automatic model_exec(input op_t op, input logic [4:0] rd,
+            input logic [4:0] rs1, input logic [4:0] rs2, input logic [31:0] imm);
+        logic [31:0] a, b, i, r, ea;
+        logic [7:0]  b0, b1;
+        logic        wr;
+        a  = model_regs[rs1];
+        b  = model_regs[rs2];
+        i  = {{20{imm[11]}}, imm[11:0]};
+        ea = a + i;
+        b0 = mbyte(ea);
+        b1 = mbyte(ea + 1);
+        wr = 1'b1;
+        case (op)
+            ADD:   r = a + b;
+            SUB:   r = a - b;
+            SLL:   r = a << b[4:0];
+            SLT:   r = signed_lt(a, b);
+            SLTU:  r = a < b;
+            XOR:   r = a ^ b;
+            SRL:   r = a >> b[4:0];
+            SRA:   r = sra32(a, b[4:0]);
+            OR:    r = a | b;
+            AND:   r = a & b;
+            ADDI:  r = a + i;
+            SLTI:  r = signed_lt(a, i);
+            SLTIU: r = a < i;
+            XORI:  r = a ^ i;
+            ORI:   r = a | i;
+            ANDI:  r = a & i;
+            SLLI:  r = a << imm[4:0];
+            SRLI:  r = a >> imm[4:0];
+            SRAI:  r = sra32(a, imm[4:0]);
+            LB:    r = {{24{b0[7]}}, b0};
+            LBU:   r = {24'd0, b0};
+            LH:    r = {{16{b1[7]}}, b1, b0};
+            LHU:   r = {16'd0, b1, b0};
+            LW:    r = {mbyte(ea + 3), mbyte(ea + 2), b1, b0};
+            SB: begin
+                wr = 1'b0;
+                mstore(ea, b[7:0]);
+            end
+            SH: begin
+                wr = 1'b0;
+                mstore(ea, b[7:0]);  mstore(ea + 1, b[15:8]);
+            end
+            SW: begin
+                wr = 1'b0;
+                mstore(ea, b[7:0]);      mstore(ea + 1, b[15:8]);
+                mstore(ea + 2, b[23:16]); mstore(ea + 3, b[31:24]);
+            end
+            default: r = 32'hX;
+        endcase
+        if (wr && rd != 0) model_regs[rd] = r;
+        model_pc = model_pc + 4;
+    endtask
+
+    // ---- program storage ---------------------------------------------------
+    op_t         p_op  [0:IMEM_WORDS-1];
+    logic [4:0]  p_rd  [0:IMEM_WORDS-1];
+    logic [4:0]  p_rs1 [0:IMEM_WORDS-1];
+    logic [4:0]  p_rs2 [0:IMEM_WORDS-1];
+    logic [31:0] p_imm [0:IMEM_WORDS-1];
+    int          p_len;
+
+    task automatic emit(input op_t op, input int rd, input int rs1,
+                        input int rs2, input int imm);
+        p_op[p_len] = op;  p_rd[p_len] = 5'(rd);  p_rs1[p_len] = 5'(rs1);
+        p_rs2[p_len] = 5'(rs2);  p_imm[p_len] = imm;
+        im.mem[p_len] = encode(op, 5'(rd), 5'(rs1), 5'(rs2), imm);
+        p_len++;
+    endtask
+
+    function automatic logic [31:0] dut_reg(input int r);
+        return (r == 0) ? 32'd0 : dut.rf.regs[r];
+    endfunction
+
+    task automatic compare_state(input string tag, input int idx);
+        op_t op;
+        op = op_t'(p_op[idx]);     // Icarus: .name() needs a plain enum variable
+        checks++;
+        if (dut.pc !== model_pc) begin
+            errors++;
+            $display("FAIL %s after #%0d (%s): pc=%h, expected %h", tag, idx,
+                     op.name(), dut.pc, model_pc);
+        end
+        for (int r = 1; r < 32; r++) begin
+            checks++;
+            if (dut_reg(r) !== model_regs[r]) begin
+                errors++;
+                $display("FAIL %s after #%0d (%s): x%0d=%h, expected %h", tag,
+                         idx, op.name(), r, dut_reg(r), model_regs[r]);
+            end
+        end
+    endtask
+
+    task automatic compare_dmem(input string tag);
+        logic [31:0] w;
+        int bad;
+        bad = 0;
+        for (int i = 0; i < DMEM_WORDS; i++) begin
+            w = {model_mem[4*i+3], model_mem[4*i+2], model_mem[4*i+1],
+                 model_mem[4*i]};
+            checks++;
+            if (dm.mem[i] !== w) begin
+                errors++;
+                if (bad++ < 8)
+                    $display("FAIL %s dmem[%h]=%h, expected %h", tag, 4*i,
+                             dm.mem[i], w);
+            end
+        end
+    endtask
+
+    // Fill data memory (RTL and model) with random words, or zeros.
+    task automatic init_dmem(input bit random_fill);
+        logic [31:0] w;
+        for (int i = 0; i < DMEM_WORDS; i++) begin
+            w = random_fill ? $urandom(seed) : 32'd0;
+            dm.mem[i] = w;
+            {model_mem[4*i+3], model_mem[4*i+2], model_mem[4*i+1],
+             model_mem[4*i]} = w;
+        end
+    endtask
+
+    // Reset the core, then run until the model's PC leaves the program,
+    // comparing architectural state after every cycle.
+    task automatic run_program(input string tag);
+        int cycles, idx;
+        for (int r = 0; r < 32; r++) model_regs[r] = 32'd0;
+        model_pc = 32'd0;
+        rst = 1;
+        @(posedge clk); @(posedge clk);
+        @(negedge clk) rst = 0;
+        compare_state(tag, 0);
+        cycles = 0;
+        while (model_pc < 4 * p_len && cycles < MAX_CYCLES) begin
+            idx = model_pc / 4;
+            @(posedge clk);
+            model_exec(p_op[idx], p_rd[idx], p_rs1[idx], p_rs2[idx], p_imm[idx]);
+            @(negedge clk);
+            compare_state(tag, idx);
+            cycles++;
+        end
+        checks++;
+        if (cycles >= MAX_CYCLES) begin
+            errors++;
+            $display("FAIL %s: still running after %0d cycles", tag, cycles);
+        end
+        compare_dmem(tag);
+    endtask
+
+    task automatic clear_imem();
+        for (int i = 0; i < IMEM_WORDS; i++) im.mem[i] = 32'd0;
+        p_len = 0;
+    endtask
+
+    task automatic expect_reg(input string tag, input int r, input logic [31:0] v);
+        checks++;
+        if (dut_reg(r) !== v) begin
+            errors++;
+            $display("FAIL %s: x%0d=%h, expected %h", tag, r, dut_reg(r), v);
+        end
+    endtask
+
+    task automatic expect_word(input string tag, input int addr,
+                               input logic [31:0] v);
+        checks++;
+        if (dm.mem[addr / 4] !== v) begin
+            errors++;
+            $display("FAIL %s: dmem[%h]=%h, expected %h", tag, addr,
+                     dm.mem[addr / 4], v);
+        end
+    endtask
+
+    // ---- random program generation -----------------------------------------
+    function automatic int rand_range(input int lo, input int hi);
+        return lo + int'($urandom(seed) % (hi - lo + 1));
+    endfunction
+
+    // Any register except the reserved base pointers (x0 included).
+    function automatic int rand_dest();
+        return rand_range(0, FIRST_BASE - 1);
+    endfunction
+
+    // Base pointers: 0x400, 0x1000, 0x2000, 0x3800. With offsets in
+    // [-1024, 1023] every access stays inside the 16 KiB data memory.
+    task automatic emit_bases();
+        emit(ADDI, 28, 0, 0, 12'h100); emit(SLLI, 28, 28, 0, 2);
+        emit(ADDI, 29, 0, 0, 12'h200); emit(SLLI, 29, 29, 0, 3);
+        emit(ADDI, 30, 0, 0, 12'h400); emit(SLLI, 30, 30, 0, 3);
+        emit(ADDI, 31, 0, 0, 12'h700); emit(SLLI, 31, 31, 0, 3);
+    endtask
+
+    // A naturally aligned offset for an access of `size` bytes. Half the
+    // time it is small (+-64) so loads often hit recently stored bytes.
+    function automatic int rand_offset(input int size);
+        int off;
+        off = ($urandom(seed) % 2) ? rand_range(-64, 63) : rand_range(-1024, 1023);
+        return off & ~(size - 1);
+    endfunction
+
+    function automatic int access_size(input op_t op);
+        case (op)
+            LB, LBU, SB: return 1;
+            LH, LHU, SH: return 2;
+            default:     return 4;
+        endcase
+    endfunction
+
+    task automatic emit_random(input int len);
+        op_t op;
+        int  kind, base;
+        while (p_len < len) begin
+            kind = $urandom(seed) % 4;
+            base = FIRST_BASE + int'($urandom(seed) % 4);
+            if (kind < 2) begin
+                op = op_t'(FIRST_ALU + int'($urandom(seed) % NUM_ALU));
+                emit(op, rand_dest(), rand_range(0, 31), rand_range(0, 31),
+                     $urandom(seed));
+            end else if (kind == 2) begin
+                op = op_t'(FIRST_LD + int'($urandom(seed) % NUM_LD));
+                emit(op, rand_dest(), base, 0, rand_offset(access_size(op)));
+            end else begin
+                op = op_t'(FIRST_ST + int'($urandom(seed) % NUM_ST));
+                emit(op, 0, base, rand_range(0, 31),
+                     rand_offset(access_size(op)));
+            end
+        end
+    endtask
+
+    initial begin
+        #1;     // let the memories' own initial blocks finish
+
+        // ---- 1. directed ALU program, expected values worked out by hand --
+        clear_imem();
+        init_dmem(0);
+        emit(ADDI, 1, 0, 0, 5);           // x1 = 5
+        emit(ADDI, 2, 0, 0, 10);          // x2 = 10
+        emit(ADD,  3, 1, 2, 0);           // x3 = 15
+        emit(SUB,  4, 3, 1, 0);           // x4 = 10
+        emit(ADDI, 5, 0, 0, -1);          // x5 = 0xffffffff
+        emit(SRLI, 6, 5, 0, 28);          // x6 = 0xf
+        emit(SRAI, 7, 5, 0, 28);          // x7 = 0xffffffff
+        emit(SLLI, 8, 1, 0, 31);          // x8 = 0x80000000
+        emit(SRA,  9, 8, 4, 0);           // x9 = 0x80000000 >>> 10 = 0xffe00000
+        emit(SLT, 10, 8, 1, 0);           // INT_MIN < 5 -> 1
+        emit(SLTU,11, 8, 1, 0);           // 0x80000000 <u 5 -> 0
+        emit(SLTIU,12, 1, 0, -1);         // 5 <u 0xffffffff -> 1
+        emit(XORI,13, 3, 0, -1);          // ~15 = 0xfffffff0
+        emit(ANDI,14, 13, 0, 12'h0ff);    // 0xf0
+        emit(ORI, 15, 14, 0, 12'h00f);    // 0xff
+        emit(ADDI, 0, 0, 0, 123);         // write to x0 ignored
+        emit(ADD, 16, 0, 0, 0);           // x16 = 0
+        emit(SLL, 17, 1, 8, 0);           // shift by 0x80000000[4:0]=0 -> 5
+        run_program("alu");
+        expect_reg("alu", 1, 32'd5);          expect_reg("alu", 2, 32'd10);
+        expect_reg("alu", 3, 32'd15);         expect_reg("alu", 4, 32'd10);
+        expect_reg("alu", 5, 32'hFFFF_FFFF);  expect_reg("alu", 6, 32'h0000_000F);
+        expect_reg("alu", 7, 32'hFFFF_FFFF);  expect_reg("alu", 8, 32'h8000_0000);
+        expect_reg("alu", 9, 32'hFFE0_0000);  expect_reg("alu", 10, 32'd1);
+        expect_reg("alu", 11, 32'd0);         expect_reg("alu", 12, 32'd1);
+        expect_reg("alu", 13, 32'hFFFF_FFF0); expect_reg("alu", 14, 32'h0000_00F0);
+        expect_reg("alu", 15, 32'h0000_00FF); expect_reg("alu", 16, 32'd0);
+        expect_reg("alu", 17, 32'd5);
+
+        // ---- 2. directed load/store program ------------------------------
+        clear_imem();
+        init_dmem(0);
+        emit(ADDI, 1, 0, 0, 12'h100);     // x1 = 0x100 (base)
+        emit(ADDI, 2, 0, 0, -2);          // x2 = 0xfffffffe
+        emit(SW,   0, 1, 2, 0);           // [0x100] = fe ff ff ff
+        emit(ADDI, 3, 0, 0, 12'h07f);     // x3 = 0x7f
+        emit(SB,   0, 1, 3, 4);           // [0x104] = 7f
+        emit(ADDI, 4, 0, 0, 12'h080);     // x4 = 0x80
+        emit(SB,   0, 1, 4, 5);           // [0x105] = 80
+        emit(SH,   0, 1, 2, 6);           // [0x106] = fe ff
+        emit(LW,   5, 1, 0, 4);           // x5  = 0xfffe807f
+        emit(LB,   6, 1, 0, 5);           // x6  = 0xffffff80
+        emit(LBU,  7, 1, 0, 5);           // x7  = 0x00000080
+        emit(LH,   8, 1, 0, 6);           // x8  = 0xfffffffe
+        emit(LHU,  9, 1, 0, 6);           // x9  = 0x0000fffe
+        emit(LH,  10, 1, 0, 4);           // x10 = 0xffff807f
+        emit(LB,  11, 1, 0, 4);           // x11 = 0x0000007f (positive byte)
+        emit(SW,   0, 1, 3, -4);          // [0x0fc] = 0x7f (negative offset)
+        emit(LW,  12, 1, 0, -4);          // x12 = 0x0000007f
+        emit(LB,   0, 1, 0, 0);           // load into x0 is discarded
+        emit(LW,  13, 1, 0, 0);           // x13 = 0xfffffffe
+        emit(ADDI,13, 13, 0, 1);          // load result used next cycle
+        emit(SB,   0, 1, 2, 3);           // [0x103] = fe
+        emit(LW,  14, 1, 0, 0);           // x14 = 0xfefffffe
+        emit(SH,   0, 1, 3, 2);           // [0x102] = 7f 00
+        emit(LW,  15, 1, 0, 0);           // x15 = 0x007ffffe
+        emit(LW,   1, 1, 0, 4);           // rd == rs1: x1 = 0xfffe807f
+        run_program("ldst");
+        expect_reg("ldst", 5,  32'hFFFE_807F); expect_reg("ldst", 6,  32'hFFFF_FF80);
+        expect_reg("ldst", 7,  32'h0000_0080); expect_reg("ldst", 8,  32'hFFFF_FFFE);
+        expect_reg("ldst", 9,  32'h0000_FFFE); expect_reg("ldst", 10, 32'hFFFF_807F);
+        expect_reg("ldst", 11, 32'h0000_007F); expect_reg("ldst", 12, 32'h0000_007F);
+        expect_reg("ldst", 13, 32'hFFFF_FFFF); expect_reg("ldst", 14, 32'hFEFF_FFFE);
+        expect_reg("ldst", 15, 32'h007F_FFFE); expect_reg("ldst", 1,  32'hFFFE_807F);
+        expect_word("ldst", 32'h0fc, 32'h0000_007F);
+        expect_word("ldst", 32'h100, 32'h007F_FFFE);
+        expect_word("ldst", 32'h104, 32'hFFFE_807F);
+
+        // ---- 3. random programs ----------------------------------------------
+        for (int prog = 0; prog < 8; prog++) begin
+            clear_imem();
+            init_dmem(1);
+            emit_bases();
+            // Seed the general registers so later ops see varied values.
+            for (int r = 1; r < FIRST_BASE; r++)
+                emit(ADDI, r, 0, 0, $urandom(seed));
+            emit_random(IMEM_WORDS - 1);
+            run_program($sformatf("random%0d", prog));
+        end
+
+        if (errors == 0)
+            $display("PASS tb_core_sc (%0d checks)", checks);
+        else
+            $fatal(1, "tb_core_sc: %0d errors", errors);
+        $finish;
+    end
+endmodule

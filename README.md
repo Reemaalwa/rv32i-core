@@ -41,9 +41,10 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       comparator, instruction memory (`$readmemh` image or `+imem=` plusarg),
       little-endian data memory (byte/half/word stores, signed and unsigned
       loads)
-- [ ] Single-cycle core (1/7): datapath runs all R-type and I-type ALU
-      instructions, checked cycle-by-cycle against a reference model on
-      random programs
+- [ ] Single-cycle core (2/7): datapath runs all R-type and I-type ALU
+      instructions plus every load and store width; checked cycle-by-cycle
+      (PC + all registers) and at the end (whole data memory) against a
+      reference model on directed and random programs
 - [ ] Software tooling (0/13)
 - [ ] Pipelined core (0/12)
 - [ ] Quality and docs (0/5)

@@ -1,9 +1,13 @@
 // Single-cycle RV32I core.
 //
 // Every instruction is fetched, decoded, executed and written back in one
-// clock cycle. Instruction memory is outside the core (read combinationally
-// through imem_addr / imem_rdata) so testbenches and SoC wrappers choose
-// what to put behind it.
+// clock cycle. Both memories are outside the core so testbenches and SoC
+// wrappers choose what to put behind them:
+//   - instruction memory is read combinationally (imem_addr / imem_rdata);
+//   - data memory gets the ALU result as the address, rs2 as store data,
+//     funct3 as the access width/signedness, a write enable and a read
+//     strobe (for future MMIO), and returns already-extended load data
+//     combinationally. Stores take effect on the clock edge.
 //
 //                 +--------+   rs1/rs2   +---------+  a  +-----+
 //   pc --imem-->  | decode | ----------> | regfile | --> |     |
@@ -13,16 +17,23 @@
 //    +---------   | immgen | ------------------/         +-----+
 //                 +--------+
 //
-// Implemented so far: R-type (OP) and I-type (OP-IMM) ALU instructions.
-// Every other instruction simply advances the PC by 4; loads/stores,
-// branches, jumps, LUI/AUIPC and halting are added step by step.
+// Implemented so far: R-type (OP) and I-type (OP-IMM) ALU instructions,
+// loads (lb/lh/lw/lbu/lhu) and stores (sb/sh/sw). Every other instruction
+// simply advances the PC by 4; branches, jumps, LUI/AUIPC and halting are
+// added step by step.
 `include "rv32i_defs.svh"
 
 module core_sc (
     input  logic        clk,
     input  logic        rst,          // synchronous; pc <- 0, regs <- 0
     output logic [31:0] imem_addr,
-    input  logic [31:0] imem_rdata
+    input  logic [31:0] imem_rdata,
+    output logic [31:0] dmem_addr,
+    output logic [31:0] dmem_wdata,
+    output logic [2:0]  dmem_funct3,
+    output logic        dmem_we,
+    output logic        dmem_re,
+    input  logic [31:0] dmem_rdata
 );
     // ---- fetch -------------------------------------------------------------
     logic [31:0] pc, pc_plus4, instr;
@@ -68,8 +79,15 @@ module core_sc (
 
     alu alu_i (.op(alu_op), .a(alu_a), .b(alu_b), .y(alu_y), .zero(alu_zero));
 
+    // ---- memory ----------------------------------------------------------------
+    assign dmem_addr   = alu_y;         // rs1 + imm
+    assign dmem_wdata  = rs2_val;
+    assign dmem_funct3 = instr[14:12];
+    assign dmem_we     = mem_write;
+    assign dmem_re     = mem_read;
+
     // ---- write-back ------------------------------------------------------------
-    assign wb_val = alu_y;
+    assign wb_val = (wb_sel == `WB_MEM) ? dmem_rdata : alu_y;
 
     // ---- next pc ---------------------------------------------------------------
     always_ff @(posedge clk) begin

@@ -29,7 +29,7 @@ Run everything with `make test`.
 
 ### Single-cycle core
 - [x] 9. Single-cycle datapath: R-type and I-type ALU instructions
-- [ ] 10. Datapath: loads and stores
+- [x] 10. Datapath: loads and stores
 - [ ] 11. Datapath: conditional branches
 - [ ] 12. Datapath: JAL / JALR
 - [ ] 13. Datapath: LUI / AUIPC
