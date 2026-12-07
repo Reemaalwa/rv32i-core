@@ -21,4 +21,31 @@
 `define IMM_U 3'd3
 `define IMM_J 3'd4
 
+// Major opcodes (instr[6:0])
+`define OPC_LOAD     7'b0000011
+`define OPC_MISC_MEM 7'b0001111
+`define OPC_OP_IMM   7'b0010011
+`define OPC_AUIPC    7'b0010111
+`define OPC_STORE    7'b0100011
+`define OPC_OP       7'b0110011
+`define OPC_LUI      7'b0110111
+`define OPC_BRANCH   7'b1100011
+`define OPC_JALR     7'b1100111
+`define OPC_JAL      7'b1101111
+`define OPC_SYSTEM   7'b1110011
+
+// ALU operand A select (2 bits)
+`define A_RS1  2'd0
+`define A_PC   2'd1
+`define A_ZERO 2'd2
+
+// ALU operand B select (1 bit)
+`define B_RS2 1'b0
+`define B_IMM 1'b1
+
+// Register write-back select (2 bits)
+`define WB_ALU 2'd0
+`define WB_MEM 2'd1
+`define WB_PC4 2'd2
+
 `endif
