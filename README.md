@@ -19,6 +19,7 @@ A RISC-V RV32I CPU in SystemVerilog, verified entirely in simulation.
 ```
 rtl/   synthesizable SystemVerilog
 tb/    self-checking testbenches
+tb/data/  memory images used by the testbenches
 build/ simulation outputs (ignored by git)
 ```
 
@@ -40,7 +41,9 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       comparator, instruction memory (`$readmemh` image or `+imem=` plusarg),
       little-endian data memory (byte/half/word stores, signed and unsigned
       loads)
-- [ ] Single-cycle core (0/7)
+- [ ] Single-cycle core (1/7): datapath runs all R-type and I-type ALU
+      instructions, checked cycle-by-cycle against a reference model on
+      random programs
 - [ ] Software tooling (0/13)
 - [ ] Pipelined core (0/12)
 - [ ] Quality and docs (0/5)

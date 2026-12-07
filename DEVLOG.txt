@@ -88,3 +88,50 @@ Design decisions:
 
 Next: step 7 instruction memory ($readmemh), step 8 data memory with
 byte/half/word access, then step 9 starts the single-cycle datapath.
+
+2026-12-07
+----------
+Steps completed: 7, 8, 9 (9/45). Building blocks are done and the
+single-cycle core runs its first instructions.
+
+Commits:
+- imem: instruction memory, word-organised and byte-addressed. Loads a
+  $readmemh image from the MEMFILE parameter, or from a +imem=<file>
+  plusarg so one compiled simulation can run many programs. Fetches past
+  the end return 0 (an illegal instruction) instead of wrapping around.
+  make test runs tb_imem twice, once per loading method.
+- dmem: little-endian data memory. Loads (lb/lh/lw/lbu/lhu) are
+  combinational, stores (sb/sh/sw) happen on the clock edge.
+  Out-of-range addresses read 0 and ignore writes, which leaves room for
+  memory-mapped I/O later.
+- core_sc: single-cycle core with fetch, decode, regfile, immgen, ALU
+  operand muxes, write-back and PC+4. It executes all 19 R-type/I-type
+  ALU instructions. Other instructions just advance the PC for now. This
+  commit also includes this devlog entry.
+
+Tests: make test passes, 9 testbench runs, no -Wall warnings.
+tb_imem 260 checks per run. tb_dmem 7590 checks against a byte-array
+reference model. tb_core_sc_alu 262770 checks: a hand-computed directed
+program (sign/zero edge cases, shifts by 31, x0 writes ignored) plus 8
+random 1023-instruction programs, comparing the PC and all 31 registers
+against a reference model after every cycle.
+Mutation checks: sh always writing the low half -> 1618 failures;
+lb not sign-extending -> 913; ALU operand B stuck on rs2 -> 161435.
+
+Design decisions:
+- Memories sit outside the core (imem_addr/imem_rdata ports), so
+  testbenches can poke programs directly into the imem array and later
+  steps can add a tohost MMIO decoder without touching the core.
+- dmem stores replicate the value into every byte lane and merge under a
+  byte-enable mask (read-modify-write of one word). This is simple and
+  stays warning-clean on Icarus, which rejects part-selects inside
+  always_comb.
+- The core testbench describes programs abstractly (op, rd, rs1, rs2,
+  imm). It encodes them for the core and runs the same list through its
+  own model, so an encoding bug in the testbench shows up as a mismatch
+  too.
+- Icarus quirks found: enum .name() doesn't work on array elements, and
+  assigning an enum array element to an enum variable needs a cast.
+
+Next: step 10 loads/stores in the datapath (wire in dmem), step 11
+conditional branches, step 12 JAL/JALR.

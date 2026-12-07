@@ -28,7 +28,7 @@ Run everything with `make test`.
 - [x] 8. Data memory with byte/half/word stores and sign/zero-extended loads + testbench
 
 ### Single-cycle core
-- [ ] 9. Single-cycle datapath: R-type and I-type ALU instructions
+- [x] 9. Single-cycle datapath: R-type and I-type ALU instructions
 - [ ] 10. Datapath: loads and stores
 - [ ] 11. Datapath: conditional branches
 - [ ] 12. Datapath: JAL / JALR
