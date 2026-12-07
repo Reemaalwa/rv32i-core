@@ -22,8 +22,14 @@
 // (beq/bne/blt/bge/bltu/bgeu), jumps (jal/jalr) and the upper-immediate
 // instructions. LUI and AUIPC need no extra hardware: the decoder selects
 // ALU operand A = 0 (LUI) or pc (AUIPC) and operand B = the U-immediate, so
-// the ALU's add produces the result. Every other instruction simply
-// advances the PC by 4; halting is added next.
+// the ALU's add produces the result.
+//
+// Halting: ECALL and EBREAK (no OS or debugger here) assert `halt` while
+// they are the current instruction and hold the PC on them, so the core
+// stays parked with no further register or memory writes and `halt` stays
+// high until reset. Testbenches run a program until `halt` goes high.
+// FENCE is a NOP: there is one hart and no caches to order.
+// Illegal instructions still just advance the PC (traps come in step 40).
 `include "rv32i_defs.svh"
 
 module core_sc (
@@ -36,7 +42,8 @@ module core_sc (
     output logic [2:0]  dmem_funct3,
     output logic        dmem_we,
     output logic        dmem_re,
-    input  logic [31:0] dmem_rdata
+    input  logic [31:0] dmem_rdata,
+    output logic        halt          // ECALL/EBREAK reached; pc is frozen
 );
     // ---- fetch -------------------------------------------------------------
     logic [31:0] pc, pc_plus4, instr;
@@ -49,7 +56,7 @@ module core_sc (
     logic [3:0] alu_op;
     logic [1:0] a_sel, wb_sel;
     logic       b_sel, reg_write, mem_read, mem_write;
-    logic       branch, jal, jalr, halt, illegal;
+    logic       branch, jal, jalr, illegal;
 
     decoder dec (
         .instr(instr), .imm_sel(imm_sel), .alu_op(alu_op), .a_sel(a_sel),
@@ -105,7 +112,8 @@ module core_sc (
     branch_cmp bc (.funct3(instr[14:12]), .a(rs1_val), .b(rs2_val),
                    .taken(br_taken));
 
-    assign pc_next = jalr                       ? {alu_y[31:1], 1'b0} :
+    assign pc_next = halt                       ? pc                  :
+                     jalr                       ? {alu_y[31:1], 1'b0} :
                      (jal || (branch && br_taken)) ? alu_y             :
                                                      pc_plus4;
 

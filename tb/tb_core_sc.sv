@@ -20,8 +20,14 @@
 //      odd JALR offset (bit 0 cleared), JALR with rd == rs1, far jumps
 //   5. directed LUI/AUIPC program: upper-immediate edge values, AUIPC with
 //      zero/positive/negative offsets, lui+addi constants, auipc+jalr
-//   6. random programs: all ALU ops, LUI/AUIPC, every load and store
-//      width, forward branches and jumps, JALR, bounded countdown loops
+//   6. directed halt programs: ECALL after a FENCE (later instructions
+//      never take effect), EBREAK reached through a taken branch
+//   7. random programs: all ALU ops, LUI/AUIPC, FENCE, every load and
+//      store width, forward branches and jumps, JALR, bounded countdown
+//      loops, each ending in ECALL
+//
+// The `halt` output is checked every cycle, and after a halt the core must
+// stay parked for several more cycles with nothing changing.
 module tb_core_sc;
     localparam int IMEM_WORDS = 1024;
     localparam int DMEM_WORDS = 4096;
@@ -35,6 +41,7 @@ module tb_core_sc;
         BEQ, BNE, BLT, BGE, BLTU, BGEU,
         JAL, JALR,
         LUI, AUIPC,
+        ECALL, EBREAK, FENCE,
         NUM_OPS
     } op_t;
 
@@ -56,16 +63,17 @@ module tb_core_sc;
     logic [31:0] dmem_addr, dmem_wdata, dmem_rdata;
     logic [2:0]  dmem_funct3;
     logic        dmem_we, dmem_re;
+    logic        halt;
     int errors = 0, checks = 0;
     int n_taken = 0, n_not_taken = 0;     // coverage counts, from the model
-    int n_jumps = 0;
+    int n_jumps = 0, n_halts = 0;
     int seed = 32'hC0DE_0010;
 
     core_sc dut (
         .clk(clk), .rst(rst), .imem_addr(imem_addr), .imem_rdata(imem_rdata),
         .dmem_addr(dmem_addr), .dmem_wdata(dmem_wdata),
         .dmem_funct3(dmem_funct3), .dmem_we(dmem_we), .dmem_re(dmem_re),
-        .dmem_rdata(dmem_rdata)
+        .dmem_rdata(dmem_rdata), .halt(halt)
     );
     imem #(.DEPTH(IMEM_WORDS)) im (.addr(imem_addr), .rdata(imem_rdata));
     dmem #(.DEPTH(DMEM_WORDS)) dm (
@@ -154,6 +162,9 @@ module tb_core_sc;
             // U-type: imm holds the final value; its low 12 bits are dropped.
             LUI:   return {imm[31:12], rd, 7'b0110111};
             AUIPC: return {imm[31:12], rd, 7'b0010111};
+            ECALL:  return 32'h0000_0073;
+            EBREAK: return 32'h0010_0073;
+            FENCE:  return 32'h0FF0_000F;       // fence iorw, iorw
             default: return 32'd0;
         endcase
     endfunction
@@ -162,6 +173,7 @@ module tb_core_sc;
     logic [31:0] model_regs [0:31];
     logic [31:0] model_pc;
     logic [7:0]  model_mem  [0:DMEM_BYTES-1];
+    logic        model_halted;
 
     function automatic logic [31:0] sra32(input logic [31:0] x, input int n);
         logic [31:0] r;
@@ -256,6 +268,13 @@ module tb_core_sc;
             end
             LUI:   r = {imm[31:12], 12'd0};
             AUIPC: r = model_pc + {imm[31:12], 12'd0};
+            ECALL, EBREAK: begin         // halt: the pc stays put
+                wr = 1'b0;
+                next_pc = model_pc;
+                model_halted = 1'b1;
+                n_halts++;
+            end
+            FENCE: wr = 1'b0;
             default: r = 32'hX;
         endcase
         if (wr && rd != 0) model_regs[rd] = r;
@@ -295,9 +314,24 @@ module tb_core_sc;
         return (r == 0) ? 32'd0 : dut.rf.regs[r];
     endfunction
 
+    // True when the model's current instruction is ECALL/EBREAK. Past the
+    // end of the program the core fetches 0 (illegal), which never halts.
+    function automatic logic model_at_halt();
+        op_t cur;
+        if (model_pc >= 4 * p_len) return 1'b0;
+        cur = op_t'(p_op[model_pc / 4]);
+        return cur == ECALL || cur == EBREAK;
+    endfunction
+
     task automatic compare_state(input string tag, input int idx);
         op_t op;
         op = op_t'(p_op[idx]);     // Icarus: .name() needs a plain enum variable
+        checks++;
+        if (halt !== model_at_halt()) begin
+            errors++;
+            $display("FAIL %s after #%0d (%s): halt=%b, expected %b", tag, idx,
+                     op.name(), halt, model_at_halt());
+        end
         checks++;
         if (dut.pc !== model_pc) begin
             errors++;
@@ -342,18 +376,22 @@ module tb_core_sc;
         end
     endtask
 
-    // Reset the core, then run until the model's PC leaves the program,
-    // comparing architectural state after every cycle.
-    task automatic run_program(input string tag);
+    // Reset the core, then run until the model halts or its PC leaves the
+    // program, comparing architectural state after every cycle. After a
+    // halt, run a few more cycles to check that the core stays parked
+    // (same pc, no register or memory writes, halt still high).
+    task automatic run_program(input string tag, input bit must_halt = 1'b0);
         int cycles, idx;
         for (int r = 0; r < 32; r++) model_regs[r] = 32'd0;
         model_pc = 32'd0;
+        model_halted = 1'b0;
         rst = 1;
         @(posedge clk); @(posedge clk);
         @(negedge clk) rst = 0;
         compare_state(tag, 0);
         cycles = 0;
-        while (model_pc < 4 * p_len && cycles < MAX_CYCLES) begin
+        idx = 0;
+        while (!model_halted && model_pc < 4 * p_len && cycles < MAX_CYCLES) begin
             idx = model_pc / 4;
             @(posedge clk);
             model_exec(p_op[idx], p_rd[idx], p_rs1[idx], p_rs2[idx], p_imm[idx]);
@@ -361,10 +399,20 @@ module tb_core_sc;
             compare_state(tag, idx);
             cycles++;
         end
+        if (model_halted)
+            repeat (3) begin
+                @(negedge clk);
+                compare_state({tag, " (parked)"}, idx);
+            end
         checks++;
         if (cycles >= MAX_CYCLES) begin
             errors++;
             $display("FAIL %s: still running after %0d cycles", tag, cycles);
+        end
+        checks++;
+        if (must_halt && !model_halted) begin
+            errors++;
+            $display("FAIL %s: program ended without halting", tag);
         end
         compare_dmem(tag);
     endtask
@@ -436,15 +484,19 @@ module tb_core_sc;
         return (len - p_len < 8) ? len - p_len : 8;
     endfunction
 
-    // One random straight-line instruction: ALU op, load or store.
+    // One random straight-line instruction: ALU op, LUI/AUIPC, FENCE, load
+    // or store.
     task automatic emit_straight();
         op_t op;
-        int  kind, base;
+        int  kind, base, sub;
         kind = $urandom(seed) % 4;
         base = FIRST_BASE + int'($urandom(seed) % 4);
-        if (kind < 2 && $urandom(seed) % 8 == 0) begin
+        sub  = $urandom(seed) % 16;
+        if (kind < 2 && sub < 2) begin
             emit(($urandom(seed) % 2) ? LUI : AUIPC, rand_dest(), 0, 0,
                  $urandom(seed));
+        end else if (kind < 2 && sub == 2) begin
+            emit(FENCE, 0, 0, 0, 0);
         end else if (kind < 2) begin
             op = op_t'(FIRST_ALU + int'($urandom(seed) % NUM_ALU));
             emit(op, rand_dest(), rand_range(0, 31), rand_range(0, 31),
@@ -750,7 +802,48 @@ module tb_core_sc;
             expect_reg("lui_auipc", 12, 32'd2);
         end
 
-        // ---- 6. random programs ----------------------------------------------
+        // ---- 6. directed halt programs --------------------------------------
+        // ECALL after straight-line code with a FENCE in the middle: the
+        // instructions after the ECALL (a register write and a store) must
+        // never take effect.
+        clear_imem();
+        init_dmem(0);
+        emit(ADDI,  1, 0, 0, 7);              // x1 = 7
+        emit(FENCE, 0, 0, 0, 0);              // no-op
+        emit(ADDI,  2, 1, 0, 1);              // x2 = 8
+        emit(SW,    0, 0, 1, 12'h40);         // [0x40] = 7
+        emit(ECALL, 0, 0, 0, 0);              // halt at pc 0x10
+        emit(ADDI,  3, 0, 0, 3);              // never executed
+        emit(SW,    0, 0, 2, 12'h40);         // never executed
+        run_program("ecall", 1'b1);
+        expect_reg("ecall", 1, 32'd7); expect_reg("ecall", 2, 32'd8);
+        expect_reg("ecall", 3, 32'd0);
+        expect_word("ecall", 32'h40, 32'd7);
+        checks++;
+        if (dut.pc !== 32'h10 || halt !== 1'b1) begin
+            errors++;
+            $display("FAIL ecall: pc=%h halt=%b, expected 00000010 1", dut.pc, halt);
+        end
+
+        // EBREAK reached by a taken branch, past a skipped instruction.
+        clear_imem();
+        init_dmem(0);
+        emit(ADDI,   1, 0, 0, 5);
+        emit(BEQ,    0, 0, 0, 8);             // -> ebreak
+        emit(ADDI,   2, 0, 0, 1);             // skipped
+        emit(EBREAK, 0, 0, 0, 0);             // halt at pc 0xc
+        emit(ADDI,   4, 0, 0, 1);             // never executed
+        run_program("ebreak", 1'b1);
+        expect_reg("ebreak", 1, 32'd5); expect_reg("ebreak", 2, 32'd0);
+        expect_reg("ebreak", 4, 32'd0);
+        checks++;
+        if (dut.pc !== 32'h0c || halt !== 1'b1) begin
+            errors++;
+            $display("FAIL ebreak: pc=%h halt=%b, expected 0000000c 1", dut.pc, halt);
+        end
+
+        // ---- 7. random programs ----------------------------------------------
+        // Each ends with an ECALL, so every random run finishes by halting.
         for (int prog = 0; prog < 8; prog++) begin
             clear_imem();
             init_dmem(1);
@@ -758,13 +851,14 @@ module tb_core_sc;
             // Seed the general registers so later ops see varied values.
             for (int r = 1; r < LOOP_REG; r++)
                 emit(ADDI, r, 0, 0, $urandom(seed));
-            emit_random(IMEM_WORDS - 1);
-            run_program($sformatf("random%0d", prog));
+            emit_random(IMEM_WORDS - 2);
+            emit(ECALL, 0, 0, 0, 0);
+            run_program($sformatf("random%0d", prog), 1'b1);
         end
 
         if (errors == 0)
-            $display("PASS tb_core_sc (%0d checks; branches: %0d taken, %0d not taken; %0d jumps)",
-                     checks, n_taken, n_not_taken, n_jumps);
+            $display("PASS tb_core_sc (%0d checks; branches: %0d taken, %0d not taken; %0d jumps; %0d halts)",
+                     checks, n_taken, n_not_taken, n_jumps, n_halts);
         else
             $fatal(1, "tb_core_sc: %0d errors", errors);
         $finish;
