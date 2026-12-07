@@ -30,7 +30,7 @@ Run everything with `make test`.
 ### Single-cycle core
 - [x] 9. Single-cycle datapath: R-type and I-type ALU instructions
 - [x] 10. Datapath: loads and stores
-- [ ] 11. Datapath: conditional branches
+- [x] 11. Datapath: conditional branches
 - [ ] 12. Datapath: JAL / JALR
 - [ ] 13. Datapath: LUI / AUIPC
 - [ ] 14. ECALL/EBREAK halt signal, FENCE treated as NOP

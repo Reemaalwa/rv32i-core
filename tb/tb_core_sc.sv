@@ -14,7 +14,10 @@
 // Sections:
 //   1. directed ALU program with hand-computed values
 //   2. directed load/store program with hand-computed values
-//   3. random programs: all ALU ops, every load and store width
+//   3. directed branch program: every condition taken and not taken,
+//      signed vs unsigned, a counted loop, far (> 2 KiB) offsets both ways
+//   4. random programs: all ALU ops, every load and store width, forward
+//      branches and bounded countdown loops
 module tb_core_sc;
     localparam int IMEM_WORDS = 1024;
     localparam int DMEM_WORDS = 4096;
@@ -25,6 +28,7 @@ module tb_core_sc;
         ADD, SUB, SLL, SLT, SLTU, XOR, SRL, SRA, OR, AND,
         ADDI, SLTI, SLTIU, XORI, ORI, ANDI, SLLI, SRLI, SRAI,
         LB, LH, LW, LBU, LHU, SB, SH, SW,
+        BEQ, BNE, BLT, BGE, BLTU, BGEU,
         NUM_OPS
     } op_t;
 
@@ -32,9 +36,13 @@ module tb_core_sc;
     localparam int FIRST_ALU = ADD, NUM_ALU = SRAI - ADD + 1;
     localparam int FIRST_LD  = LB,  NUM_LD  = LHU - LB + 1;
     localparam int FIRST_ST  = SB,  NUM_ST  = SW - SB + 1;
+    localparam int FIRST_BR  = BEQ, NUM_BR  = BGEU - BEQ + 1;
 
-    // x28..x31 hold data-memory base pointers in random programs; random
-    // instructions read them but never write them.
+    // Registers reserved in random programs: random instructions read them
+    // but never write them.
+    //   x27       countdown loop counter
+    //   x28..x31  data-memory base pointers
+    localparam int LOOP_REG   = 27;
     localparam int FIRST_BASE = 28;
 
     logic        clk = 0, rst = 1;
@@ -43,6 +51,7 @@ module tb_core_sc;
     logic [2:0]  dmem_funct3;
     logic        dmem_we, dmem_re;
     int errors = 0, checks = 0;
+    int n_taken = 0, n_not_taken = 0;     // branch coverage, from the model
     int seed = 32'hC0DE_0010;
 
     core_sc dut (
@@ -77,12 +86,21 @@ module tb_core_sc;
         return {imm[11:5], rs2, rs1, f3, imm[4:0], 7'b0100011};
     endfunction
 
+    // imm is the byte offset; bit 0 is not encoded.
+    function automatic logic [31:0] b_type(input logic [12:0] imm,
+            input logic [4:0] rs2, input logic [4:0] rs1, input logic [2:0] f3);
+        return {imm[12], imm[10:5], rs2, rs1, f3, imm[4:1], imm[11],
+                7'b1100011};
+    endfunction
+
     localparam logic [6:0] OPI = 7'b0010011, LD = 7'b0000011;
 
     function automatic logic [31:0] encode(input op_t op, input logic [4:0] rd,
             input logic [4:0] rs1, input logic [4:0] rs2, input logic [31:0] imm);
         logic [11:0] i12;
+        logic [12:0] i13;
         i12 = imm[11:0];
+        i13 = imm[12:0];
         case (op)
             ADD:   return r_type(7'h00, rs2, rs1, 3'b000, rd);
             SUB:   return r_type(7'h20, rs2, rs1, 3'b000, rd);
@@ -111,6 +129,12 @@ module tb_core_sc;
             SB:    return s_type(i12, rs2, rs1, 3'b000);
             SH:    return s_type(i12, rs2, rs1, 3'b001);
             SW:    return s_type(i12, rs2, rs1, 3'b010);
+            BEQ:   return b_type(i13, rs2, rs1, 3'b000);
+            BNE:   return b_type(i13, rs2, rs1, 3'b001);
+            BLT:   return b_type(i13, rs2, rs1, 3'b100);
+            BGE:   return b_type(i13, rs2, rs1, 3'b101);
+            BLTU:  return b_type(i13, rs2, rs1, 3'b110);
+            BGEU:  return b_type(i13, rs2, rs1, 3'b111);
             default: return 32'd0;
         endcase
     endfunction
@@ -143,16 +167,18 @@ module tb_core_sc;
 
     task automatic model_exec(input op_t op, input logic [4:0] rd,
             input logic [4:0] rs1, input logic [4:0] rs2, input logic [31:0] imm);
-        logic [31:0] a, b, i, r, ea;
+        logic [31:0] a, b, i, r, ea, boff;
         logic [7:0]  b0, b1;
-        logic        wr;
+        logic        wr, taken;
         a  = model_regs[rs1];
         b  = model_regs[rs2];
         i  = {{20{imm[11]}}, imm[11:0]};
+        boff = {{19{imm[12]}}, imm[12:1], 1'b0};
         ea = a + i;
         b0 = mbyte(ea);
         b1 = mbyte(ea + 1);
         wr = 1'b1;
+        taken = 1'b0;
         case (op)
             ADD:   r = a + b;
             SUB:   r = a - b;
@@ -191,10 +217,20 @@ module tb_core_sc;
                 mstore(ea, b[7:0]);      mstore(ea + 1, b[15:8]);
                 mstore(ea + 2, b[23:16]); mstore(ea + 3, b[31:24]);
             end
+            BEQ:  begin wr = 1'b0; taken = (a == b);          end
+            BNE:  begin wr = 1'b0; taken = (a != b);          end
+            BLT:  begin wr = 1'b0; taken = signed_lt(a, b);   end
+            BGE:  begin wr = 1'b0; taken = !signed_lt(a, b);  end
+            BLTU: begin wr = 1'b0; taken = (a < b);           end
+            BGEU: begin wr = 1'b0; taken = !(a < b);          end
             default: r = 32'hX;
         endcase
         if (wr && rd != 0) model_regs[rd] = r;
-        model_pc = model_pc + 4;
+        if (op >= FIRST_BR && op < FIRST_BR + NUM_BR) begin
+            if (taken) n_taken++;
+            else       n_not_taken++;
+        end
+        model_pc = taken ? model_pc + boff : model_pc + 4;
     endtask
 
     // ---- program storage ---------------------------------------------------
@@ -211,6 +247,14 @@ module tb_core_sc;
         p_rs2[p_len] = 5'(rs2);  p_imm[p_len] = imm;
         im.mem[p_len] = encode(op, 5'(rd), 5'(rs1), 5'(rs2), imm);
         p_len++;
+    endtask
+
+    // Patch the immediate of an already emitted instruction (forward labels).
+    task automatic set_imm(input int idx, input int imm);
+        op_t op;
+        op = op_t'(p_op[idx]);
+        p_imm[idx] = imm;
+        im.mem[idx] = encode(op, p_rd[idx], p_rs1[idx], p_rs2[idx], imm);
     endtask
 
     function automatic logic [31:0] dut_reg(input int r);
@@ -319,9 +363,9 @@ module tb_core_sc;
         return lo + int'($urandom(seed) % (hi - lo + 1));
     endfunction
 
-    // Any register except the reserved base pointers (x0 included).
+    // Any register except the reserved ones (x0 included).
     function automatic int rand_dest();
-        return rand_range(0, FIRST_BASE - 1);
+        return rand_range(0, LOOP_REG - 1);
     endfunction
 
     // Base pointers: 0x400, 0x1000, 0x2000, 0x3800. With offsets in
@@ -349,25 +393,65 @@ module tb_core_sc;
         endcase
     endfunction
 
-    task automatic emit_random(input int len);
+    // One random straight-line instruction: ALU op, load or store.
+    task automatic emit_straight();
         op_t op;
         int  kind, base;
+        kind = $urandom(seed) % 4;
+        base = FIRST_BASE + int'($urandom(seed) % 4);
+        if (kind < 2) begin
+            op = op_t'(FIRST_ALU + int'($urandom(seed) % NUM_ALU));
+            emit(op, rand_dest(), rand_range(0, 31), rand_range(0, 31),
+                 $urandom(seed));
+        end else if (kind == 2) begin
+            op = op_t'(FIRST_LD + int'($urandom(seed) % NUM_LD));
+            emit(op, rand_dest(), base, 0, rand_offset(access_size(op)));
+        end else begin
+            op = op_t'(FIRST_ST + int'($urandom(seed) % NUM_ST));
+            emit(op, 0, base, rand_range(0, 31), rand_offset(access_size(op)));
+        end
+    endtask
+
+    // Random program body up to `len` instructions. Control flow is kept
+    // terminating by construction:
+    //   - random branches only jump forward (1..8 instructions, never past
+    //     the end), with rs2 == rs1 one time in eight so beq/bge/bgeu are
+    //     taken often;
+    //   - backward branches only appear as countdown loops
+    //       addi x27, x0, n ; body ; addi x27, x27, -1 ; blt x0, x27, body
+    //     whose bodies are straight-line. x27 is positive only right after
+    //     the loop's own addi, so a forward branch landing inside a body
+    //     leaves the loop after at most n iterations.
+    task automatic emit_random(input int len);
+        op_t op;
+        int  kind, rs1, rs2, body, start;
         while (p_len < len) begin
-            kind = $urandom(seed) % 4;
-            base = FIRST_BASE + int'($urandom(seed) % 4);
-            if (kind < 2) begin
-                op = op_t'(FIRST_ALU + int'($urandom(seed) % NUM_ALU));
-                emit(op, rand_dest(), rand_range(0, 31), rand_range(0, 31),
-                     $urandom(seed));
-            end else if (kind == 2) begin
-                op = op_t'(FIRST_LD + int'($urandom(seed) % NUM_LD));
-                emit(op, rand_dest(), base, 0, rand_offset(access_size(op)));
+            kind = $urandom(seed) % 16;
+            if (kind < 13 || len - p_len < 4) begin
+                emit_straight();
+            end else if (kind < 15) begin
+                op  = op_t'(FIRST_BR + int'($urandom(seed) % NUM_BR));
+                rs1 = rand_range(0, 31);
+                rs2 = ($urandom(seed) % 8 == 0) ? rs1 : rand_range(0, 31);
+                emit(op, 0, rs1, rs2,
+                     4 * rand_range(1, (len - p_len < 8) ? len - p_len : 8));
             end else begin
-                op = op_t'(FIRST_ST + int'($urandom(seed) % NUM_ST));
-                emit(op, 0, base, rand_range(0, 31),
-                     rand_offset(access_size(op)));
+                body = rand_range(1, (len - p_len - 3 < 6) ? len - p_len - 3 : 6);
+                emit(ADDI, LOOP_REG, 0, 0, rand_range(1, 6));
+                start = p_len;
+                repeat (body) emit_straight();
+                emit(ADDI, LOOP_REG, LOOP_REG, 0, -1);
+                emit(BLT, 0, 0, LOOP_REG, 4 * (start - p_len));
             end
         end
+    endtask
+
+    // One branch whose taken/not-taken outcome is visible in a register:
+    // if taken it skips "addi marker, x0, 1", so marker stays 0.
+    task automatic emit_br_case(input op_t op, input int rs1, input int rs2,
+                                input int marker);
+        emit(op, 0, rs1, rs2, 8);
+        emit(ADDI, marker, 0, 0, 1);
     endtask
 
     initial begin
@@ -444,20 +528,77 @@ module tb_core_sc;
         expect_word("ldst", 32'h100, 32'h007F_FFFE);
         expect_word("ldst", 32'h104, 32'hFFFE_807F);
 
-        // ---- 3. random programs ----------------------------------------------
+        // ---- 3. directed branch program -----------------------------------
+        begin
+            int f0, b, e0, t, bb, fin;
+            clear_imem();
+            init_dmem(0);
+            emit(ADDI, 1, 0, 0, -1);          // x1 = -1 (0xffffffff)
+            emit(ADDI, 2, 0, 0, 1);           // x2 = 1
+            emit_br_case(BEQ,  1, 1, 3);      // taken
+            emit_br_case(BEQ,  1, 2, 4);      // not taken
+            emit_br_case(BNE,  1, 2, 5);      // taken
+            emit_br_case(BNE,  2, 2, 6);      // not taken
+            emit_br_case(BLT,  1, 2, 7);      // -1 < 1: taken
+            emit_br_case(BLT,  2, 1, 8);      // not taken
+            emit_br_case(BGE,  2, 1, 9);      // 1 >= -1: taken
+            emit_br_case(BGE,  1, 1, 10);     // equal: taken
+            emit_br_case(BLTU, 1, 2, 11);     // 0xffffffff <u 1: not taken
+            emit_br_case(BLTU, 2, 1, 12);     // taken
+            emit_br_case(BGEU, 1, 2, 13);     // taken
+            emit_br_case(BGEU, 2, 1, 14);     // not taken
+            emit_br_case(BLT,  1, 1, 15);     // equal: not taken
+            emit_br_case(BGEU, 0, 0, 20);     // x0 >= x0: taken
+            // Loop: x16 = 10 + 9 + ... + 1 = 55 (backward branch).
+            emit(ADDI, 16, 0, 0, 0);
+            emit(ADDI, 17, 0, 0, 10);
+            emit(ADD,  16, 16, 17, 0);
+            emit(ADDI, 17, 17, 0, -1);
+            emit(BNE,  0, 17, 0, -8);
+            // Far branches (offsets > 2 KiB use imm[11] and imm[12]):
+            //   f0: jump forward over 600 instructions to t
+            //   t:  blt x0, x19 jumps far back to b
+            //   b:  count the visit, then jump forward to fin
+            f0 = p_len; emit(BEQ, 0, 0, 0, 0);          // -> t (patched)
+            b  = p_len; emit(ADDI, 21, 21, 0, 1);
+            e0 = p_len; emit(BEQ, 0, 0, 0, 0);          // -> fin (patched)
+            repeat (600) emit(ADDI, 18, 18, 0, 1);      // never executed
+            t  = p_len; emit(ADDI, 19, 0, 0, 7);
+            bb = p_len; emit(BLT, 0, 0, 19, 4 * (b - bb));
+            fin = p_len; emit(ADDI, 22, 0, 0, 9);
+            set_imm(f0, 4 * (t - f0));
+            set_imm(e0, 4 * (fin - e0));
+            run_program("branch");
+            for (int r = 3; r <= 15; r++)
+                expect_reg("branch", r,
+                           (r == 4 || r == 6 || r == 8 || r == 11 ||
+                            r == 14 || r == 15) ? 32'd1 : 32'd0);
+            expect_reg("branch", 16, 32'd55); expect_reg("branch", 17, 32'd0);
+            expect_reg("branch", 18, 32'd0);  expect_reg("branch", 19, 32'd7);
+            expect_reg("branch", 20, 32'd0);  expect_reg("branch", 21, 32'd1);
+            expect_reg("branch", 22, 32'd9);
+            checks++;
+            if (dut.pc !== 4 * p_len) begin
+                errors++;
+                $display("FAIL branch: pc=%h, expected %h", dut.pc, 4 * p_len);
+            end
+        end
+
+        // ---- 4. random programs ----------------------------------------------
         for (int prog = 0; prog < 8; prog++) begin
             clear_imem();
             init_dmem(1);
             emit_bases();
             // Seed the general registers so later ops see varied values.
-            for (int r = 1; r < FIRST_BASE; r++)
+            for (int r = 1; r < LOOP_REG; r++)
                 emit(ADDI, r, 0, 0, $urandom(seed));
             emit_random(IMEM_WORDS - 1);
             run_program($sformatf("random%0d", prog));
         end
 
         if (errors == 0)
-            $display("PASS tb_core_sc (%0d checks)", checks);
+            $display("PASS tb_core_sc (%0d checks; branches: %0d taken, %0d not taken)",
+                     checks, n_taken, n_not_taken);
         else
             $fatal(1, "tb_core_sc: %0d errors", errors);
         $finish;

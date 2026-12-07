@@ -18,9 +18,9 @@
 //                 +--------+
 //
 // Implemented so far: R-type (OP) and I-type (OP-IMM) ALU instructions,
-// loads (lb/lh/lw/lbu/lhu) and stores (sb/sh/sw). Every other instruction
-// simply advances the PC by 4; branches, jumps, LUI/AUIPC and halting are
-// added step by step.
+// loads (lb/lh/lw/lbu/lhu), stores (sb/sh/sw) and conditional branches
+// (beq/bne/blt/bge/bltu/bgeu). Every other instruction simply advances the
+// PC by 4; jumps, LUI/AUIPC and halting are added step by step.
 `include "rv32i_defs.svh"
 
 module core_sc (
@@ -90,8 +90,17 @@ module core_sc (
     assign wb_val = (wb_sel == `WB_MEM) ? dmem_rdata : alu_y;
 
     // ---- next pc ---------------------------------------------------------------
+    // Conditional branches: the comparator looks at rs1/rs2 while the ALU
+    // computes the target pc + B-immediate in parallel.
+    logic        br_taken;
+    logic [31:0] pc_next;
+    branch_cmp bc (.funct3(instr[14:12]), .a(rs1_val), .b(rs2_val),
+                   .taken(br_taken));
+
+    assign pc_next = (branch && br_taken) ? alu_y : pc_plus4;
+
     always_ff @(posedge clk) begin
         if (rst) pc <= 32'd0;
-        else     pc <= pc_plus4;
+        else     pc <= pc_next;
     end
 endmodule
