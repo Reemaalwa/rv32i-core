@@ -19,8 +19,11 @@
 //
 // Implemented so far: R-type (OP) and I-type (OP-IMM) ALU instructions,
 // loads (lb/lh/lw/lbu/lhu), stores (sb/sh/sw), conditional branches
-// (beq/bne/blt/bge/bltu/bgeu) and jumps (jal/jalr). Every other instruction
-// simply advances the PC by 4; LUI/AUIPC and halting are added next.
+// (beq/bne/blt/bge/bltu/bgeu), jumps (jal/jalr) and the upper-immediate
+// instructions. LUI and AUIPC need no extra hardware: the decoder selects
+// ALU operand A = 0 (LUI) or pc (AUIPC) and operand B = the U-immediate, so
+// the ALU's add produces the result. Every other instruction simply
+// advances the PC by 4; halting is added next.
 `include "rv32i_defs.svh"
 
 module core_sc (

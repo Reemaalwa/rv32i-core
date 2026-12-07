@@ -32,7 +32,7 @@ Run everything with `make test`.
 - [x] 10. Datapath: loads and stores
 - [x] 11. Datapath: conditional branches
 - [x] 12. Datapath: JAL / JALR
-- [ ] 13. Datapath: LUI / AUIPC
+- [x] 13. Datapath: LUI / AUIPC
 - [ ] 14. ECALL/EBREAK halt signal, FENCE treated as NOP
 - [ ] 15. Core-level testbench harness: load hex, run to halt, dump/check registers
 

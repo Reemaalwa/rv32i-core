@@ -18,8 +18,10 @@
 //      signed vs unsigned, a counted loop, far (> 2 KiB) offsets both ways
 //   4. directed jump program: call/return with JAL/JALR, JAL with rd = x0,
 //      odd JALR offset (bit 0 cleared), JALR with rd == rs1, far jumps
-//   5. random programs: all ALU ops, every load and store width, forward
-//      branches and jumps, JALR, and bounded countdown loops
+//   5. directed LUI/AUIPC program: upper-immediate edge values, AUIPC with
+//      zero/positive/negative offsets, lui+addi constants, auipc+jalr
+//   6. random programs: all ALU ops, LUI/AUIPC, every load and store
+//      width, forward branches and jumps, JALR, bounded countdown loops
 module tb_core_sc;
     localparam int IMEM_WORDS = 1024;
     localparam int DMEM_WORDS = 4096;
@@ -32,6 +34,7 @@ module tb_core_sc;
         LB, LH, LW, LBU, LHU, SB, SH, SW,
         BEQ, BNE, BLT, BGE, BLTU, BGEU,
         JAL, JALR,
+        LUI, AUIPC,
         NUM_OPS
     } op_t;
 
@@ -148,6 +151,9 @@ module tb_core_sc;
             BGEU:  return b_type(i13, rs2, rs1, 3'b111);
             JAL:   return j_type(imm[20:0], rd);
             JALR:  return i_type(i12, rs1, 3'b000, rd, JR);
+            // U-type: imm holds the final value; its low 12 bits are dropped.
+            LUI:   return {imm[31:12], rd, 7'b0110111};
+            AUIPC: return {imm[31:12], rd, 7'b0010111};
             default: return 32'd0;
         endcase
     endfunction
@@ -248,6 +254,8 @@ module tb_core_sc;
                 next_pc = (a + i) & ~32'd1;
                 n_jumps++;
             end
+            LUI:   r = {imm[31:12], 12'd0};
+            AUIPC: r = model_pc + {imm[31:12], 12'd0};
             default: r = 32'hX;
         endcase
         if (wr && rd != 0) model_regs[rd] = r;
@@ -434,7 +442,10 @@ module tb_core_sc;
         int  kind, base;
         kind = $urandom(seed) % 4;
         base = FIRST_BASE + int'($urandom(seed) % 4);
-        if (kind < 2) begin
+        if (kind < 2 && $urandom(seed) % 8 == 0) begin
+            emit(($urandom(seed) % 2) ? LUI : AUIPC, rand_dest(), 0, 0,
+                 $urandom(seed));
+        end else if (kind < 2) begin
             op = op_t'(FIRST_ALU + int'($urandom(seed) % NUM_ALU));
             emit(op, rand_dest(), rand_range(0, 31), rand_range(0, 31),
                  $urandom(seed));
@@ -701,7 +712,45 @@ module tb_core_sc;
             end
         end
 
-        // ---- 5. random programs ----------------------------------------------
+        // ---- 5. directed LUI/AUIPC program ----------------------------------
+        begin
+            int ap, jr;
+            clear_imem();
+            init_dmem(0);
+            emit(LUI,   1, 0, 0, 32'h1234_5000);   // x1 = 0x12345000
+            emit(ADDI,  1, 1, 0, 12'h678);         // x1 = 0x12345678
+            emit(LUI,   2, 0, 0, 32'hFFFF_F000);   // all-ones upper bits
+            emit(LUI,   3, 0, 0, 32'h8000_0000);   // only bit 31
+            emit(AUIPC, 4, 0, 0, 32'h0);           // x4 = pc = 0x10
+            emit(AUIPC, 5, 0, 0, 32'h0000_1000);   // x5 = 0x14 + 0x1000
+            emit(AUIPC, 6, 0, 0, 32'hFFFF_F000);   // x6 = 0x18 - 0x1000
+            emit(LUI,   0, 0, 0, 32'hABCD_E000);   // write to x0 ignored
+            // lui + addi with a negative low part needs the +1 upper fix-up.
+            emit(LUI,   7, 0, 0, 32'h1234_6000);
+            emit(ADDI,  7, 7, 0, -1928);           // -0x788: x7 = 0x12345878
+            emit(LUI,   8, 0, 0, 32'hFFFF_F000);
+            emit(LUI,   8, 0, 0, 32'h0000_1000);   // overwrite, no merging
+            // auipc + jalr: pc-relative jump over one instruction.
+            ap = p_len; emit(AUIPC, 9, 0, 0, 32'h0);
+            jr = p_len; emit(JALR, 10, 9, 0, 12);  // -> ap + 12
+                        emit(ADDI, 11, 0, 0, 1);   // skipped
+                        emit(ADDI, 12, 0, 0, 2);
+            run_program("lui_auipc");
+            expect_reg("lui_auipc", 1,  32'h1234_5678);
+            expect_reg("lui_auipc", 2,  32'hFFFF_F000);
+            expect_reg("lui_auipc", 3,  32'h8000_0000);
+            expect_reg("lui_auipc", 4,  32'h0000_0010);
+            expect_reg("lui_auipc", 5,  32'h0000_1014);
+            expect_reg("lui_auipc", 6,  32'hFFFF_F018);
+            expect_reg("lui_auipc", 7,  32'h1234_5878);
+            expect_reg("lui_auipc", 8,  32'h0000_1000);
+            expect_reg("lui_auipc", 9,  4 * ap);
+            expect_reg("lui_auipc", 10, 4 * jr + 4);
+            expect_reg("lui_auipc", 11, 32'd0);
+            expect_reg("lui_auipc", 12, 32'd2);
+        end
+
+        // ---- 6. random programs ----------------------------------------------
         for (int prog = 0; prog < 8; prog++) begin
             clear_imem();
             init_dmem(1);
