@@ -31,6 +31,14 @@ make test
 
 Requires `iverilog` / `vvp` (Icarus Verilog 11+) and GNU make.
 
+The core testbench generates random programs from a fixed default seed.
+To try another one:
+
+```
+make build/tb_core_sc.vvp
+vvp -n build/tb_core_sc.vvp +seed=1234
+```
+
 ## Progress
 
 See [PROJECT.md](PROJECT.md) for the full 45-step plan.
@@ -41,9 +49,9 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       comparator, instruction memory (`$readmemh` image or `+imem=` plusarg),
       little-endian data memory (byte/half/word stores, signed and unsigned
       loads)
-- [ ] Single-cycle core (3/7): datapath runs all R-type and I-type ALU
-      instructions, every load and store width, and all six conditional
-      branches; checked cycle-by-cycle
+- [ ] Single-cycle core (4/7): datapath runs all R-type and I-type ALU
+      instructions, every load and store width, all six conditional
+      branches and JAL/JALR; checked cycle-by-cycle
       (PC + all registers) and at the end (whole data memory) against a
       reference model on directed and random programs
 - [ ] Software tooling (0/13)

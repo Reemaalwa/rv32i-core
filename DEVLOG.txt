@@ -135,3 +135,53 @@ Design decisions:
 
 Next: step 10 loads/stores in the datapath (wire in dmem), step 11
 conditional branches, step 12 JAL/JALR.
+
+2026-12-07 (02:26 run)
+----------------------
+Steps completed: 10, 11, 12 (12/45). The single-cycle core now runs
+every RV32I instruction except LUI/AUIPC and ECALL/EBREAK.
+
+Commits:
+- core_sc: loads and stores. The core gets a data-memory port (address
+  = rs1 + imm from the ALU, rs2 as store data, funct3 as width, write
+  enable, read strobe for future MMIO) and a write-back mux for load
+  data. tb_core_sc replaces tb_core_sc_alu: the model now fetches by PC
+  and keeps a byte-array data memory, and the whole dmem is compared
+  with it at the end of every program. New hand-checked load/store
+  program (sign/zero extension, negative offsets, sub-word stores
+  merged into words, rd == rs1).
+- core_sc: conditional branches. The branch comparator is wired in; a
+  taken branch sets pc to the ALU result (pc + B-imm). New directed
+  program: every condition taken and not taken, signed vs unsigned on
+  -1/1, a counted loop, and > 2 KiB offsets forward and backward.
+- core_sc: JAL/JALR. Write-back gains pc + 4; JALR clears target bit 0.
+  New directed program: call/return, jal with rd = x0, odd JALR offset,
+  JALR with rd == rs1, far jumps both ways. tb_core_sc now takes a
+  +seed=N plusarg. This commit includes this devlog entry.
+
+Tests: make test passes, 9 testbench runs, no -Wall warnings.
+tb_core_sc 360590 checks with the default seed (868 branches taken,
+616 not taken, 416 jumps across the random programs). Also ran seeds
+1-7 by hand: all pass.
+Mutation checks: store width corrupted -> 5126 failures; load data bit
+0 dropped -> 60326; blt/bltu compared as beq/bne -> 250580; JALR not
+clearing bit 0 -> 46492.
+
+Design decisions:
+- Random programs with control flow must terminate, by construction:
+  only forward branches/jumps (1-8 instructions), backward branches
+  only as countdown loops on a reserved x27 with straight-line bodies,
+  and JALR as a "jal rL, +4 ; jalr rd, rL, off" pair so its base is
+  known.
+- Bug found in the generator, not the RTL: two programs ran past the
+  20000-cycle limit. A visit-count dump showed a JALR jumping straight
+  onto another pair's JALR, skipping the JAL that sets its base, so it
+  used a stale address and jumped backwards. A post-pass now retargets
+  any forward transfer that lands on a pair's JALR to that pair's JAL.
+- x27-x31 are reserved in random programs (loop counter + 4 data base
+  pointers at 0x400/0x1000/0x2000/0x3800, offsets within +-1 KiB) so
+  every access stays in the 16 KiB data memory and is aligned.
+  Misaligned accesses get their own step (40).
+
+Next: step 13 LUI/AUIPC, step 14 ECALL/EBREAK halt and FENCE as NOP,
+step 15 core-level harness that loads a hex file and runs to halt.

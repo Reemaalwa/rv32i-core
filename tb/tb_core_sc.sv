@@ -16,8 +16,10 @@
 //   2. directed load/store program with hand-computed values
 //   3. directed branch program: every condition taken and not taken,
 //      signed vs unsigned, a counted loop, far (> 2 KiB) offsets both ways
-//   4. random programs: all ALU ops, every load and store width, forward
-//      branches and bounded countdown loops
+//   4. directed jump program: call/return with JAL/JALR, JAL with rd = x0,
+//      odd JALR offset (bit 0 cleared), JALR with rd == rs1, far jumps
+//   5. random programs: all ALU ops, every load and store width, forward
+//      branches and jumps, JALR, and bounded countdown loops
 module tb_core_sc;
     localparam int IMEM_WORDS = 1024;
     localparam int DMEM_WORDS = 4096;
@@ -29,6 +31,7 @@ module tb_core_sc;
         ADDI, SLTI, SLTIU, XORI, ORI, ANDI, SLLI, SRLI, SRAI,
         LB, LH, LW, LBU, LHU, SB, SH, SW,
         BEQ, BNE, BLT, BGE, BLTU, BGEU,
+        JAL, JALR,
         NUM_OPS
     } op_t;
 
@@ -51,7 +54,8 @@ module tb_core_sc;
     logic [2:0]  dmem_funct3;
     logic        dmem_we, dmem_re;
     int errors = 0, checks = 0;
-    int n_taken = 0, n_not_taken = 0;     // branch coverage, from the model
+    int n_taken = 0, n_not_taken = 0;     // coverage counts, from the model
+    int n_jumps = 0;
     int seed = 32'hC0DE_0010;
 
     core_sc dut (
@@ -93,7 +97,14 @@ module tb_core_sc;
                 7'b1100011};
     endfunction
 
-    localparam logic [6:0] OPI = 7'b0010011, LD = 7'b0000011;
+    // imm is the byte offset; bit 0 is not encoded.
+    function automatic logic [31:0] j_type(input logic [20:0] imm,
+            input logic [4:0] rd);
+        return {imm[20], imm[10:1], imm[11], imm[19:12], rd, 7'b1101111};
+    endfunction
+
+    localparam logic [6:0] OPI = 7'b0010011, LD = 7'b0000011,
+                           JR  = 7'b1100111;
 
     function automatic logic [31:0] encode(input op_t op, input logic [4:0] rd,
             input logic [4:0] rs1, input logic [4:0] rs2, input logic [31:0] imm);
@@ -135,6 +146,8 @@ module tb_core_sc;
             BGE:   return b_type(i13, rs2, rs1, 3'b101);
             BLTU:  return b_type(i13, rs2, rs1, 3'b110);
             BGEU:  return b_type(i13, rs2, rs1, 3'b111);
+            JAL:   return j_type(imm[20:0], rd);
+            JALR:  return i_type(i12, rs1, 3'b000, rd, JR);
             default: return 32'd0;
         endcase
     endfunction
@@ -167,13 +180,15 @@ module tb_core_sc;
 
     task automatic model_exec(input op_t op, input logic [4:0] rd,
             input logic [4:0] rs1, input logic [4:0] rs2, input logic [31:0] imm);
-        logic [31:0] a, b, i, r, ea, boff;
+        logic [31:0] a, b, i, r, ea, boff, joff, next_pc;
         logic [7:0]  b0, b1;
         logic        wr, taken;
         a  = model_regs[rs1];
         b  = model_regs[rs2];
         i  = {{20{imm[11]}}, imm[11:0]};
         boff = {{19{imm[12]}}, imm[12:1], 1'b0};
+        joff = {{11{imm[20]}}, imm[20:1], 1'b0};
+        next_pc = model_pc + 4;
         ea = a + i;
         b0 = mbyte(ea);
         b1 = mbyte(ea + 1);
@@ -223,6 +238,16 @@ module tb_core_sc;
             BGE:  begin wr = 1'b0; taken = !signed_lt(a, b);  end
             BLTU: begin wr = 1'b0; taken = (a < b);           end
             BGEU: begin wr = 1'b0; taken = !(a < b);          end
+            JAL: begin
+                r = model_pc + 4;
+                next_pc = model_pc + joff;
+                n_jumps++;
+            end
+            JALR: begin
+                r = model_pc + 4;               // rs1 was read above
+                next_pc = (a + i) & ~32'd1;
+                n_jumps++;
+            end
             default: r = 32'hX;
         endcase
         if (wr && rd != 0) model_regs[rd] = r;
@@ -230,7 +255,7 @@ module tb_core_sc;
             if (taken) n_taken++;
             else       n_not_taken++;
         end
-        model_pc = taken ? model_pc + boff : model_pc + 4;
+        model_pc = taken ? model_pc + boff : next_pc;
     endtask
 
     // ---- program storage ---------------------------------------------------
@@ -239,6 +264,7 @@ module tb_core_sc;
     logic [4:0]  p_rs1 [0:IMEM_WORDS-1];
     logic [4:0]  p_rs2 [0:IMEM_WORDS-1];
     logic [31:0] p_imm [0:IMEM_WORDS-1];
+    bit          no_land [0:IMEM_WORDS-1];   // random-gen: not a jump target
     int          p_len;
 
     task automatic emit(input op_t op, input int rd, input int rs1,
@@ -336,7 +362,10 @@ module tb_core_sc;
     endtask
 
     task automatic clear_imem();
-        for (int i = 0; i < IMEM_WORDS; i++) im.mem[i] = 32'd0;
+        for (int i = 0; i < IMEM_WORDS; i++) begin
+            im.mem[i] = 32'd0;
+            no_land[i] = 1'b0;
+        end
         p_len = 0;
     endtask
 
@@ -393,6 +422,12 @@ module tb_core_sc;
         endcase
     endfunction
 
+    // Largest forward skip (in instructions) for a control transfer emitted
+    // next: at most 8, and never past the end of the program.
+    function automatic int max_skip(input int len);
+        return (len - p_len < 8) ? len - p_len : 8;
+    endfunction
+
     // One random straight-line instruction: ALU op, load or store.
     task automatic emit_straight();
         op_t op;
@@ -417,6 +452,10 @@ module tb_core_sc;
     //   - random branches only jump forward (1..8 instructions, never past
     //     the end), with rs2 == rs1 one time in eight so beq/bge/bgeu are
     //     taken often;
+    //   - JAL jumps forward the same way, linking into a random register;
+    //   - JALR comes as a pair "jal rL, +4 ; jalr rd, rL, 4k(+1)" so rL holds
+    //     the JALR's own address and the target is 1..8 instructions ahead
+    //     (an odd offset checks that bit 0 is cleared);
     //   - backward branches only appear as countdown loops
     //       addi x27, x0, n ; body ; addi x27, x27, -1 ; blt x0, x27, body
     //     whose bodies are straight-line. x27 is positive only right after
@@ -424,17 +463,24 @@ module tb_core_sc;
     //     leaves the loop after at most n iterations.
     task automatic emit_random(input int len);
         op_t op;
-        int  kind, rs1, rs2, body, start;
+        int  kind, rs1, rs2, body, start, link;
         while (p_len < len) begin
-            kind = $urandom(seed) % 16;
-            if (kind < 13 || len - p_len < 4) begin
+            kind = $urandom(seed) % 32;
+            if (kind < 24 || len - p_len < 4) begin
                 emit_straight();
-            end else if (kind < 15) begin
+            end else if (kind < 28) begin
                 op  = op_t'(FIRST_BR + int'($urandom(seed) % NUM_BR));
                 rs1 = rand_range(0, 31);
                 rs2 = ($urandom(seed) % 8 == 0) ? rs1 : rand_range(0, 31);
-                emit(op, 0, rs1, rs2,
-                     4 * rand_range(1, (len - p_len < 8) ? len - p_len : 8));
+                emit(op, 0, rs1, rs2, 4 * rand_range(1, max_skip(len)));
+            end else if (kind == 28) begin
+                emit(JAL, rand_dest(), 0, 0, 4 * rand_range(1, max_skip(len)));
+            end else if (kind == 29) begin
+                link = rand_range(1, LOOP_REG - 1);
+                emit(JAL, link, 0, 0, 4);
+                no_land[p_len] = 1'b1;
+                emit(JALR, rand_dest(), link, 0,
+                     4 * rand_range(1, max_skip(len)) + rand_range(0, 1));
             end else begin
                 body = rand_range(1, (len - p_len - 3 < 6) ? len - p_len - 3 : 6);
                 emit(ADDI, LOOP_REG, 0, 0, rand_range(1, 6));
@@ -442,6 +488,24 @@ module tb_core_sc;
                 repeat (body) emit_straight();
                 emit(ADDI, LOOP_REG, LOOP_REG, 0, -1);
                 emit(BLT, 0, 0, LOOP_REG, 4 * (start - p_len));
+            end
+        end
+        // A forward transfer landing on a pair's JALR would skip the JAL
+        // that sets its base, and a stale base can point backwards (an
+        // endless loop). Retarget it to the JAL, which is still ahead of it.
+        // This covers branches, JAL and the pairs' own JALRs (whose base is
+        // their own address, so the target is also k + imm/4). Offset 4
+        // onto a JALR can only be the pair's own JAL, which is left alone.
+        for (int k = 0; k < p_len; k++) begin
+            op_t o;
+            int  off, tgt;
+            o   = op_t'(p_op[k]);
+            off = int'($signed(p_imm[k]));
+            if ((o >= FIRST_BR && o < FIRST_BR + NUM_BR) || o == JAL ||
+                    (o == JALR && no_land[k])) begin
+                tgt = k + off / 4;
+                if (off > 4 && tgt < p_len && no_land[tgt])
+                    set_imm(k, off - 4);
             end
         end
     endtask
@@ -456,6 +520,8 @@ module tb_core_sc;
 
     initial begin
         #1;     // let the memories' own initial blocks finish
+        if ($value$plusargs("seed=%d", seed))
+            $display("tb_core_sc: random seed %0d", seed);
 
         // ---- 1. directed ALU program, expected values worked out by hand --
         clear_imem();
@@ -584,7 +650,58 @@ module tb_core_sc;
             end
         end
 
-        // ---- 4. random programs ----------------------------------------------
+        // ---- 4. directed jump program ---------------------------------------
+        begin
+            int call, ret_to, j_end, f, l2, a5, odd, t, a8, self, u, b, e0,
+                far, fin;
+            clear_imem();
+            init_dmem(0);
+            // Function call and return.
+            emit(ADDI, 10, 0, 0, 5);                 // x10 = 5 (argument)
+            call = p_len;   emit(JAL, 1, 0, 0, 0);   // call f, x1 = return
+            ret_to = p_len; emit(ADDI, 11, 10, 0, 0); // x11 = f(5) = 10
+            j_end = p_len;  emit(JAL, 0, 0, 0, 0);   // jump over f, no link
+            f = p_len;      emit(ADD, 10, 10, 10, 0); // f: x10 += x10
+                            emit(JALR, 0, 1, 0, 0);  //    return
+            // JALR with an odd offset: target bit 0 must be cleared.
+            l2 = p_len;
+            a5 = p_len;     emit(ADDI, 5, 0, 0, 0);  // x5 = 4*t - 1 (patched)
+            odd = p_len;    emit(JALR, 6, 5, 0, 2);  // -> (4t + 1) & ~1 = 4t
+                            emit(ADDI, 7, 0, 0, 1);  // skipped
+            // JALR with rd == rs1: the target uses the old x8.
+            t = p_len;
+            a8 = p_len;     emit(ADDI, 8, 0, 0, 0);  // x8 = 4*u (patched)
+            self = p_len;   emit(JALR, 8, 8, 0, 0);  // -> u, x8 = link
+                            emit(ADDI, 9, 0, 0, 1);  // skipped
+            // Far jumps (> 2 KiB) forward and backward.
+            u = p_len;      emit(JAL, 12, 0, 0, 0);  // -> far (patched)
+            b = p_len;      emit(ADDI, 13, 13, 0, 1); // reached from far
+            e0 = p_len;     emit(JAL, 0, 0, 0, 0);   // -> fin (patched)
+            repeat (600)    emit(ADDI, 14, 14, 0, 1); // never executed
+            far = p_len;    emit(JAL, 15, 0, 0, 4 * (b - p_len));
+            fin = p_len;    emit(ADDI, 16, 0, 0, 3);
+            set_imm(call,  4 * (f - call));
+            set_imm(j_end, 4 * (l2 - j_end));
+            set_imm(a5,    4 * t - 1);
+            set_imm(a8,    4 * u);
+            set_imm(u,     4 * (far - u));
+            set_imm(e0,    4 * (fin - e0));
+            run_program("jump");
+            expect_reg("jump", 1,  4 * call + 4);
+            expect_reg("jump", 10, 32'd10);     expect_reg("jump", 11, 32'd10);
+            expect_reg("jump", 6,  4 * odd + 4); expect_reg("jump", 7, 32'd0);
+            expect_reg("jump", 8,  4 * self + 4); expect_reg("jump", 9, 32'd0);
+            expect_reg("jump", 12, 4 * u + 4);  expect_reg("jump", 13, 32'd1);
+            expect_reg("jump", 14, 32'd0);      expect_reg("jump", 15, 4 * far + 4);
+            expect_reg("jump", 16, 32'd3);
+            checks++;
+            if (dut.pc !== 4 * p_len) begin
+                errors++;
+                $display("FAIL jump: pc=%h, expected %h", dut.pc, 4 * p_len);
+            end
+        end
+
+        // ---- 5. random programs ----------------------------------------------
         for (int prog = 0; prog < 8; prog++) begin
             clear_imem();
             init_dmem(1);
@@ -597,8 +714,8 @@ module tb_core_sc;
         end
 
         if (errors == 0)
-            $display("PASS tb_core_sc (%0d checks; branches: %0d taken, %0d not taken)",
-                     checks, n_taken, n_not_taken);
+            $display("PASS tb_core_sc (%0d checks; branches: %0d taken, %0d not taken; %0d jumps)",
+                     checks, n_taken, n_not_taken, n_jumps);
         else
             $fatal(1, "tb_core_sc: %0d errors", errors);
         $finish;

@@ -31,7 +31,7 @@ Run everything with `make test`.
 - [x] 9. Single-cycle datapath: R-type and I-type ALU instructions
 - [x] 10. Datapath: loads and stores
 - [x] 11. Datapath: conditional branches
-- [ ] 12. Datapath: JAL / JALR
+- [x] 12. Datapath: JAL / JALR
 - [ ] 13. Datapath: LUI / AUIPC
 - [ ] 14. ECALL/EBREAK halt signal, FENCE treated as NOP
 - [ ] 15. Core-level testbench harness: load hex, run to halt, dump/check registers
