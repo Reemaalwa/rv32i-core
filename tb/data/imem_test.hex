@@ -1,0 +1,13 @@
+// Test image for tb_imem. One 32-bit word per line, $readmemh format.
+00500093  // 0x000: addi x1, x0, 5
+00a00113  // 0x004: addi x2, x0, 10
+002081b3  // 0x008: add  x3, x1, x2
+40118233  // 0x00c: sub  x4, x3, x1
+00000073  // 0x010: ecall
+DEADBEEF  // 0x014
+// jump ahead with an @ directive (word address 0x10 = byte 0x40)
+@10
+CAFEF00D  // 0x040
+12345678  // 0x044
+@3f
+FFFFFFFF  // 0x0fc: last word of a 64-word memory

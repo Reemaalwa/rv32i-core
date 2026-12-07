@@ -34,10 +34,10 @@ Requires `iverilog` / `vvp` (Icarus Verilog 11+) and GNU make.
 
 See [PROJECT.md](PROJECT.md) for the full 45-step plan.
 
-- [ ] Building blocks (6/8): ALU (all 10 RV32I operations), register file,
+- [ ] Building blocks (7/8): ALU (all 10 RV32I operations), register file,
       immediate generator (I/S/B/U/J), instruction decoder / control unit
       (all 40 RV32I instructions, illegal-instruction detection), branch
-      comparator
+      comparator, instruction memory (`$readmemh` image or `+imem=` plusarg)
 - [ ] Single-cycle core (0/7)
 - [ ] Software tooling (0/13)
 - [ ] Pipelined core (0/12)

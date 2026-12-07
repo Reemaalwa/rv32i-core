@@ -1,0 +1,4 @@
+// Alternate image for tb_imem, loaded with +imem= to test the plusarg override.
+0000006F  // 0x000: jal x0, 0 (spin)
+@2
+00100073  // 0x008: ebreak

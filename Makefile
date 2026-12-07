@@ -9,15 +9,20 @@ IVFLAGS  := -g2012 -Wall -Irtl
 
 RTL   := $(wildcard rtl/*.sv)
 HDRS  := $(wildcard rtl/*.svh)
-TESTS := tb_alu tb_regfile tb_immgen tb_decoder tb_branch_cmp
+TESTS := tb_alu tb_regfile tb_immgen tb_decoder tb_branch_cmp tb_imem
+# Extra runs of an already-built testbench with different plusargs.
+RUNS  := tb_imem_alt
 
-.PHONY: test clean $(TESTS)
+.PHONY: test clean $(TESTS) $(RUNS)
 
-test: $(TESTS)
-	@echo "All $(words $(TESTS)) testbenches passed."
+test: $(TESTS) $(RUNS)
+	@echo "All $(words $(TESTS) $(RUNS)) testbench runs passed."
 
 $(TESTS): %: build/%.vvp
 	$(VVP) -n $<
+
+tb_imem_alt: build/tb_imem.vvp
+	$(VVP) -n $< +imem=tb/data/imem_alt.hex +alt
 
 build/%.vvp: tb/%.sv $(RTL) $(HDRS)
 	$(IVERILOG) $(IVFLAGS) -s $* -o $@ $< $(RTL)
