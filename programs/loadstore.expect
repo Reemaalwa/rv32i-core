@@ -1,0 +1,34 @@
+# Expected final state of loadstore.s (worked out by hand)
+pc 000000a0        # ebreak: 2 la (4 words) + 36 instructions before it
+x8  00000100       # s0 = src
+x9  00000108       # s1 = dst
+x10 8899aabb       # lw
+x11 ffffffbb       # lb  0x100
+x12 000000bb       # lbu 0x100
+x13 ffffffaa       # lb  0x101
+x14 00000088       # lbu 0x103
+x15 ffffaabb       # lh  0x100
+x16 00008899       # lhu 0x102
+x17 00007f80       # lh  0x106 (positive)
+x5  00000001       # lb  0x104 (positive)
+x6  ffffffff       # lb  0x105
+x7  00000080       # lbu 0x106
+x28 00000044       # last byte value built
+x29 12345678
+x18 00000128       # s2 = dst + 32
+x19 8899aabb       # lw  -32 -> 0x108
+x20 00004433       # lhu -26 -> 0x10e
+x21 ffffff88       # lb  -21 -> 0x113
+x22 00005678       # lw  -12 -> 0x11c
+x23 00007800       # lh  -14 -> 0x11a
+x24 00000000       # lb  -10 -> 0x11e
+mem 100 8899aabb   # source data untouched
+mem 104 7f80ff01
+mem 108 8899aabb   # sw
+mem 10c 44332211   # four sb
+mem 110 8899aabb   # two sh
+mem 114 ffff00bb   # sw, then sb and sh into the middle
+mem 118 78000000   # sb keeps the low byte
+mem 11c 00005678   # sh keeps the low half
+mem 120 00000000   # nothing written past the last store
+mem 124 00000000

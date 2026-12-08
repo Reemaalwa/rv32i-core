@@ -103,8 +103,10 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       (halt, PC + all registers) and at the end (whole data memory) against
       a reference model on directed and random programs, plus a harness
       that runs program files to halt and checks their final state
-- [ ] Software tooling (3/13): first assembled program test (`arith.s`:
-      every ALU instruction, 32 hand-checked final values); RV32I assembler (all instructions, labels,
+- [ ] Software tooling (4/13): assembled program tests (`arith.s`:
+      every ALU instruction, 32 hand-checked final values; `loadstore.s`:
+      every load/store width, sign/zero extension, sub-word stores merged
+      into words, negative offsets, 33 checks); RV32I assembler (all instructions, labels,
       expressions, data directives, pseudo-ops) with 28 unit tests: spec
       encodings for all 40 instructions, immediate round-trips through an
       independent decoder, pseudo-op expansions, `li` on 2000+ random
