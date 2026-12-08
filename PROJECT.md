@@ -37,7 +37,7 @@ Run everything with `make test`.
 - [x] 15. Core-level testbench harness: load hex, run to halt, dump/check registers
 
 ### Software tooling
-- [ ] 16. Python assembler for RV32I (all base instructions, labels, common pseudo-ops)
+- [x] 16. Python assembler for RV32I (all base instructions, labels, common pseudo-ops)
 - [ ] 17. Assembler unit tests (encodings checked against the ISA spec)
 - [ ] 18. Program test: arithmetic and logic
 - [ ] 19. Program test: loads/stores of every width

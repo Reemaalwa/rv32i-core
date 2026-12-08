@@ -1,14 +1,18 @@
 # rv32i-core build/test entry point.
 #   make test        build and run every testbench and every program
 #   make tb_alu      build and run one testbench
-#   make prog_sum    run programs/sum.hex on the core and check sum.expect
-#   make run PROG=programs/sum.hex [DMEM=file] [EXPECT=file] [DUMP=file]
-#                    run any program image to halt and print the registers
+#   make prog_sum    assemble programs/sum.s, run it on the core and check
+#                    programs/sum.expect
+#   make run PROG=programs/sum.s [DMEM=file] [EXPECT=file] [DUMP=file]
+#                    run a program (.s source or .hex image) to halt and
+#                    print the registers
 #   make clean
 
 IVERILOG ?= iverilog
 VVP      ?= vvp
+PYTHON   ?= python3
 IVFLAGS  := -g2012 -Wall -Irtl
+ASM      := tools/rvasm.py
 
 RTL   := $(wildcard rtl/*.sv)
 HDRS  := $(wildcard rtl/*.svh)
@@ -17,13 +21,14 @@ TESTS := tb_alu tb_regfile tb_immgen tb_decoder tb_branch_cmp tb_imem tb_dmem \
 # Extra runs of an already-built testbench with different plusargs.
 RUNS  := tb_imem_alt
 
-# Program tests: programs/<name>.hex runs on the core via tb_core_run and is
-# checked against programs/<name>.expect; programs/<name>.dmem, if present,
-# preloads data memory.
-PROGRAMS  := $(basename $(notdir $(wildcard programs/*.hex)))
+# Program tests: programs/<name>.s is assembled into build/prog/<name>.hex
+# (instructions) and build/prog/<name>.dmem (data), run on the core via
+# tb_core_run and checked against programs/<name>.expect.
+PROGRAMS  := $(basename $(notdir $(wildcard programs/*.s)))
 PROG_RUNS := $(addprefix prog_,$(PROGRAMS))
 
 .PHONY: test clean run $(TESTS) $(RUNS) $(PROG_RUNS)
+.SECONDARY:
 
 test: $(TESTS) $(RUNS) $(PROG_RUNS)
 	@echo "All $(words $(TESTS) $(RUNS) $(PROG_RUNS)) testbench runs passed."
@@ -34,13 +39,22 @@ $(TESTS): %: build/%.vvp
 tb_imem_alt: build/tb_imem.vvp
 	$(VVP) -n $< +imem=tb/data/imem_alt.hex +alt
 
-$(PROG_RUNS): prog_%: build/tb_core_run.vvp programs/%.hex programs/%.expect
-	$(VVP) -n $< +quiet +imem=programs/$*.hex +expect=programs/$*.expect \
-	    $(if $(wildcard programs/$*.dmem),+dmem=programs/$*.dmem)
+build/prog/%.hex build/prog/%.dmem: programs/%.s $(ASM)
+	$(PYTHON) $(ASM) $< -o build/prog/$*.hex --dmem build/prog/$*.dmem
+
+$(PROG_RUNS): prog_%: build/tb_core_run.vvp build/prog/%.hex programs/%.expect
+	$(VVP) -n $< +quiet +imem=build/prog/$*.hex +dmem=build/prog/$*.dmem \
+	    +expect=programs/$*.expect
+
+# make run: a .s source is assembled to build/run.hex / build/run.dmem first.
+RUN_ASM  := $(filter %.s,$(PROG))
+RUN_HEX  := $(if $(RUN_ASM),build/run.hex,$(PROG))
+RUN_DMEM := $(or $(DMEM),$(if $(RUN_ASM),build/run.dmem))
 
 run: build/tb_core_run.vvp
-	$(if $(PROG),,$(error usage: make run PROG=<file.hex>))
-	$(VVP) -n $< +imem=$(PROG) $(if $(DMEM),+dmem=$(DMEM)) \
+	$(if $(PROG),,$(error usage: make run PROG=<file.s or file.hex>))
+	$(if $(RUN_ASM),$(PYTHON) $(ASM) $(PROG) -o build/run.hex --dmem build/run.dmem)
+	$(VVP) -n $< +imem=$(RUN_HEX) $(if $(RUN_DMEM),+dmem=$(RUN_DMEM)) \
 	    $(if $(EXPECT),+expect=$(EXPECT)) $(if $(DUMP),+dump=$(DUMP))
 
 build/%.vvp: tb/%.sv $(RTL) $(HDRS)

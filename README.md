@@ -20,9 +20,10 @@ A RISC-V RV32I CPU in SystemVerilog, verified entirely in simulation.
 rtl/   synthesizable SystemVerilog
 tb/    self-checking testbenches
 tb/data/  memory images used by the testbenches
-programs/ program images (.hex), optional data images (.dmem) and
-          expected final states (.expect) run by `make test`
-build/ simulation outputs (ignored by git)
+programs/ assembly test programs (.s) and their expected final
+          states (.expect), run by `make test`
+tools/rvasm.py  RV32I assembler (Python 3, no dependencies)
+build/ simulation outputs and assembled programs (ignored by git)
 ```
 
 ## Running the tests
@@ -41,17 +42,33 @@ make build/tb_core_sc.vvp
 vvp -n build/tb_core_sc.vvp +seed=1234
 ```
 
+### Assembling programs
+
+`tools/rvasm.py` is a two-pass assembler for all 40 RV32I instructions,
+with labels, `.equ` constants, expressions (`%hi`/`%lo`, `.`), data
+directives (`.word/.half/.byte/.space/.ascii/.asciz/.align/.org`) and the
+common pseudo-instructions (`li la mv not neg seqz snez sltz sgtz j jr ret
+call tail nop beqz bnez blez bgez bltz bgtz bgt ble bgtu bleu`).
+
+```
+python3 tools/rvasm.py programs/sum.s -o build/sum.hex --dmem build/sum.dmem
+```
+
+The core has separate instruction and data memories, both starting at
+address 0, so `.text` goes to the `.hex` image and `.data` to the `.dmem`
+image. See the docstring at the top of `tools/rvasm.py` for the full syntax.
+
 ### Running a program on the core
 
 `tb/tb_core_run.sv` loads a program image, runs the single-cycle core until
 it executes ECALL or EBREAK, prints the registers and optionally checks or
-dumps the final state:
+dumps the final state. `make run` accepts an assembly source (assembled
+first) or a ready-made `.hex` image:
 
 ```
-make run PROG=programs/sum.hex
-make run PROG=programs/array_sum.hex DMEM=programs/array_sum.dmem \
-         EXPECT=programs/array_sum.expect
-make run PROG=my.hex DUMP=build/my.state    # write pc + x1..x31
+make run PROG=programs/sum.s
+make run PROG=programs/array_sum.s EXPECT=programs/array_sum.expect
+make run PROG=my.hex DMEM=my.dmem DUMP=build/my.state  # write pc + x1..x31
 ```
 
 Expectation files list only what should be checked, one item per line:
@@ -62,8 +79,9 @@ x2 00000037          # register value
 mem 1000 00000037    # 32-bit word at a byte address
 ```
 
-Every `programs/<name>.hex` with a matching `.expect` file runs as part of
-`make test` (`make prog_<name>` runs one). A run fails if the program does
+Every `programs/<name>.s` is assembled and checked against
+`programs/<name>.expect` as part of `make test` (`make prog_<name>` runs
+one). A run fails if the program does
 not halt within `+max_cycles` (default 100000) or any expectation is wrong.
 
 ## Progress
@@ -83,6 +101,8 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       (halt, PC + all registers) and at the end (whole data memory) against
       a reference model on directed and random programs, plus a harness
       that runs program files to halt and checks their final state
-- [ ] Software tooling (0/13)
+- [ ] Software tooling (1/13): RV32I assembler (all instructions, labels,
+      expressions, data directives, pseudo-ops); test programs are now
+      written in assembly
 - [ ] Pipelined core (0/12)
 - [ ] Quality and docs (0/5)
