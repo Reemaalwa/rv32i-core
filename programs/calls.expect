@@ -1,0 +1,28 @@
+# Expected final state of calls.s (worked out by hand)
+pc 00000070        # ebreak is word 28 of main
+x1  00000064       # ra: return address of the last call (call clobber)
+x2  00004000       # sp back at the top of the stack
+x8  00000000       # s0 untouched by main, restored by every callee
+x9  5a5a5a5a       # s1 canary preserved (fib and clobber both use s1)
+x18 0f1e2d3c       # s2 canary preserved (clobber uses s2)
+x19 00000200       # s3 = results
+x20 00375f00       # s4 = fact(10) = 3628800
+x21 00000262       # s5 = fib(15) = 610
+x22 000f4240       # s6 = square(1000) = 1000000
+x23 fffffff5       # s7 = clobber(7) = ~10
+x24 00004000       # s8 = sp after all calls
+x10 fffffff5       # a0: last return value
+x11 00000000       # a1: shifted out by the last mul
+x5  000f4240       # t0: last mul's product (square)
+x6  00000001       # t1: last mul's final multiplier bit
+mem 200 00375f00   # results
+mem 204 00000262
+mem 208 000f4240
+mem 20c fffffff5
+mem 3ffc 5a5a5a5a  # clobber's saved s1 (the last frame at the top)
+mem 3ff8 0f1e2d3c  # clobber's saved s2
+mem 3f2c 000000e4  # deepest frame, fib(2) at sp = 0x3f20: saved ra
+mem 3f28 00000003  #   saved s0 = n of its caller fib(3)
+mem 3f24 5a5a5a5a  #   saved s1: the canary, passed down the n-1 chain
+mem 3f20 00000000  #   padding word, never written
+mem 3f1c 00000000  # nothing below the deepest frame

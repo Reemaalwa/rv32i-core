@@ -289,3 +289,49 @@ Design decisions:
 
 Next: step 19 load/store program (every width, sign/zero extension),
 step 20 loops and branches (sum 1..N), step 21 calls and stack.
+
+2026-12-08 (04:19 run)
+----------------------
+Steps completed: 19, 20, 21 (21/45). Three more assembled program
+tests, each checked against values worked out by hand.
+
+Commits:
+- programs/loadstore.s: every load and store width. lb/lbu/lh/lhu on
+  bytes and halves with the top bit set and clear, a word built from
+  four sb, two sh making a word, sb/sh into the middle of an existing
+  word, sb/sh of 0x12345678 keeping only the low bits, and read-back
+  through a pointer past the end with negative offsets. 33 checks,
+  including untouched source words and untouched words past the end.
+- programs/loops.s: seven loop shapes: count-up sum 1..100 (ble),
+  zero-trip while loop (body must never run), count-down sum 1..1000
+  (bgtz), nested loops summing T1..T10, shift-and-add multiply
+  1234*5678, popcount by x &= x-1, and a signed bound -5..5 that an
+  unsigned compare would stop after one iteration. 19 checks.
+- programs/calls.s: calls and a stack under the standard calling
+  convention. Recursive fact(10) calling a leaf mul(), doubly recursive
+  fib(15) (1973 calls, 14 frames deep), square() ending in a tail call,
+  and clobber() which saves/trashes/restores s1 and s2. Checks the
+  results, that sp and the callee-saved canaries come back unchanged,
+  and the deepest fib frame left in memory (saved ra 0xe4, saved n = 3,
+  the canary passed down the n-1 chain, nothing written below it).
+  27 checks. This commit includes this devlog entry.
+
+Tests: make test passes: 28 assembler unit tests + 15 testbench runs
+(was 12). All three programs passed on the first run. Instructions
+retired: loadstore 40, loops 3781, calls 23113. The loops count was
+also worked out by hand per section (303 + 5 + 3002 + 263 + 76 + 84 +
+48 = 3781) and matches, so every loop ran exactly as many times as
+intended, not just ended on the right values.
+
+Design decisions:
+- The stack starts at 0x4000, the end of the 16 KiB data memory, with
+  16-byte frames as the ABI asks.
+- Leaf functions (mul) and base cases return before building a frame,
+  which is what makes the deepest fib frame predictable: only the
+  all-(n-1) path reaches 14 frames, so its contents are fixed.
+- Programs keep their checks in the .expect files rather than
+  self-checking with branches, so a failure names the exact register or
+  word that is wrong.
+
+Next: step 22 Python golden-model ISS, step 23 ISS unit tests, step 24
+RTL commit trace per retired instruction.
