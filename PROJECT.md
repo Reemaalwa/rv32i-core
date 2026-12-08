@@ -39,7 +39,7 @@ Run everything with `make test`.
 ### Software tooling
 - [x] 16. Python assembler for RV32I (all base instructions, labels, common pseudo-ops)
 - [x] 17. Assembler unit tests (encodings checked against the ISA spec)
-- [ ] 18. Program test: arithmetic and logic
+- [x] 18. Program test: arithmetic and logic
 - [ ] 19. Program test: loads/stores of every width
 - [ ] 20. Program test: loops and branches (sum 1..N)
 - [ ] 21. Program test: function calls and stack with JAL/JALR

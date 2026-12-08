@@ -236,3 +236,56 @@ Design decisions:
 
 Next: step 16 Python assembler (all RV32I + labels + pseudo-ops),
 step 17 assembler unit tests, step 18 arithmetic/logic program test.
+
+2026-12-08 (01:52 run)
+----------------------
+Steps completed: 16, 17, 18 (18/45). Test programs are now written in
+assembly instead of hand-encoded hex.
+
+Commits:
+- rvasm: tools/rvasm.py, a two-pass RV32I assembler in plain Python 3
+  (no dependencies). All 40 instructions, ABI register names, labels,
+  .equ/.set, expressions with %hi/%lo and '.', .text/.data sections,
+  .word/.half/.byte/.space/.ascii/.asciz/.align/.org, and the usual
+  pseudo-ops (li la mv not neg seqz snez sltz sgtz j jr ret call tail
+  nop + zero/swapped branch forms). Writes a $readmemh .hex (one word per
+  line, address + source as a comment) and a .dmem data image.
+  programs/sum.s and array_sum.s replace the hand-encoded images, which
+  moved to tools/tests/golden/. make test assembles programs/*.s into
+  build/prog/; make run takes a .s file.
+- rvasm unit tests: 28 unittest tests in tools/tests/, run first by
+  make test (make test_asm alone). Hand-derived spec encodings for all
+  40 instructions + 14 edge cases; B/J/S/I immediates round-tripped
+  through an independent spec-layout decoder; pseudo-op expansions;
+  li executed by a tiny lui/addi interpreter on 2000+ random values;
+  data/expressions; 24 error cases; CLI; golden bit-exact comparison.
+- programs/arith.s: every R-type and I-type ALU instruction on chosen
+  operands (signed vs unsigned compares, shift amount 33 -> 1, sign-
+  extended andi mask, 0x7FFFFFFF + 1 wrap, write to x0). 32 expected
+  values in arith.expect worked out by hand. This commit includes this
+  devlog entry.
+
+Tests: make test passes: 28 assembler unit tests + 12 testbench runs
+(was 11). arith halts at pc 0x90 after 36 instructions, 32/32 checks.
+The assembled sum.s/array_sum.s words equal the old hand-encoded hex.
+Mutation checks on the assembler: B-type imm[11] taken from bit 12 ->
+2 failing tests; %hi without the +0x800 rounding -> 6 failing tests.
+
+Design decisions:
+- The core is Harvard (imem and dmem both start at 0), so `la` loads
+  an absolute address with lui+addi rather than the usual auipc form,
+  which would give a pc-relative address in the wrong memory.
+- `li` must have a fixed size in pass 1: 1 word if the value is a
+  constant known at that point and fits addi or is a lui-only value,
+  else 2 words (lui+addi, padded with addi 0 / lui 0 if it turns out
+  smaller once forward symbols are known).
+- Branch/jump operands are target addresses (normally labels), and '.'
+  is the current address, so a raw offset is written `. + 16`.
+- A program with no .data still gets a .dmem image holding one zero
+  word at address 0 (a no-op), so the make rule can always pass +dmem
+  without shell tests (make here is a native Windows build).
+- .org/.align gaps in .data are not written into the image, since data
+  memory starts zeroed.
+
+Next: step 19 load/store program (every width, sign/zero extension),
+step 20 loops and branches (sum 1..N), step 21 calls and stack.
