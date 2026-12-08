@@ -1,0 +1,20 @@
+# Expected final state of loops.s (worked out by hand)
+pc 000000dc        # ecall: 55 words before it (li 5678 and li 0xF0F0F00F take 2)
+x10 000013ba       # a0: 1 + ... + 100 = 5050
+x11 00000000       # a1: zero-trip loop body never ran
+x12 0007a314       # a2: 1 + ... + 1000 = 500500
+x13 00000037       # a3: 55 inner iterations
+x14 000000dc       # a4: T1 + ... + T10 = 10*11*12/6 = 220
+x8  0000000b       # s0: i = 11 when the outer loop exits
+x9  0000000b       # s1: j = 11 when the last inner loop exits
+x15 006ae9bc       # a5: 1234 * 5678 = 7006652
+x5  009a4000       # t0: 1234 << 13
+x6  00000000       # t1: multiplier shifted out
+x7  00000001       # t2: top bit of 5678
+x16 00000010       # a6: popcount(0xF0F0F00F) = 16
+x28 00000000       # t3: all bits cleared
+x29 7fffffff       # t4: 0x80000000 - 1
+x17 0000000b       # a7: -5..5 is 11 iterations
+x18 00000000       # s2: -5 + ... + 5 = 0
+x30 00000006       # t5: i = 6 on exit
+x31 00000005       # t6

@@ -41,7 +41,7 @@ Run everything with `make test`.
 - [x] 17. Assembler unit tests (encodings checked against the ISA spec)
 - [x] 18. Program test: arithmetic and logic
 - [x] 19. Program test: loads/stores of every width
-- [ ] 20. Program test: loops and branches (sum 1..N)
+- [x] 20. Program test: loops and branches (sum 1..N)
 - [ ] 21. Program test: function calls and stack with JAL/JALR
 - [ ] 22. Python golden-model ISS
 - [ ] 23. ISS unit tests
