@@ -57,6 +57,8 @@ python3 tools/rvasm.py programs/sum.s -o build/sum.hex --dmem build/sum.dmem
 The core has separate instruction and data memories, both starting at
 address 0, so `.text` goes to the `.hex` image and `.data` to the `.dmem`
 image. See the docstring at the top of `tools/rvasm.py` for the full syntax.
+Its unit tests (`tools/tests/`) run first in `make test`, or alone with
+`make test_asm`.
 
 ### Running a program on the core
 
@@ -101,8 +103,11 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       (halt, PC + all registers) and at the end (whole data memory) against
       a reference model on directed and random programs, plus a harness
       that runs program files to halt and checks their final state
-- [ ] Software tooling (1/13): RV32I assembler (all instructions, labels,
-      expressions, data directives, pseudo-ops); test programs are now
-      written in assembly
+- [ ] Software tooling (2/13): RV32I assembler (all instructions, labels,
+      expressions, data directives, pseudo-ops) with 28 unit tests: spec
+      encodings for all 40 instructions, immediate round-trips through an
+      independent decoder, pseudo-op expansions, `li` on 2000+ random
+      values, error messages, and bit-exact agreement with the old
+      hand-encoded programs. Test programs are now written in assembly
 - [ ] Pipelined core (0/12)
 - [ ] Quality and docs (0/5)
