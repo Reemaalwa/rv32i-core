@@ -24,6 +24,7 @@ programs/ assembly test programs (.s) and their expected final
           states (.expect), run by `make test`
 tools/rvasm.py  RV32I assembler (Python 3, no dependencies)
 tools/rviss.py  golden-model instruction set simulator
+tools/lockstep.py  RTL-vs-ISS commit-trace comparison
 build/ simulation outputs and assembled programs (ignored by git)
 ```
 
@@ -123,6 +124,25 @@ JALR bit 0), halting, illegal instructions, the trace format, and that
 every `programs/*.s` meets its `.expect` file with the same instruction
 count the RTL reports.
 
+### Lockstep: RTL vs ISS
+
+`tools/lockstep.py` runs a program on the ISS and compares its commits
+with the RTL's trace instruction by instruction (pc, encoding, register
+write-back, store, and where each stops). `make test` does this for every
+program (`make lockstep_<name>` runs one). On a mismatch it shows the
+first divergent instruction with context and names the field that differs;
+for example, with SLTU deliberately broken into a signed compare:
+
+```
+FAIL lockstep build/prog/arith.hex: divergence at instruction 17:
+       00000034 00515633 x12 78787878
+       00000038 405156b3 x13 f8787878
+       0000003c 00112733 x14 00000001
+  rtl  00000040 001137b3 x15 00000001
+  iss  00000040 001137b3 x15 00000000
+  - register write: rtl x15 <- 00000001, iss x15 <- 00000000
+```
+
 ## Progress
 
 See [PROJECT.md](PROJECT.md) for the full 45-step plan.
@@ -140,11 +160,13 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       (halt, PC + all registers) and at the end (whole data memory) against
       a reference model on directed and random programs, plus a harness
       that runs program files to halt and checks their final state
-- [ ] Software tooling (9/13): golden-model ISS (`tools/rviss.py`) that
+- [ ] Software tooling (10/13): golden-model ISS (`tools/rviss.py`) that
       runs assembly or hex images, writes a commit trace and checks
       expectation files (agrees with every program's `.expect` and with
       the RTL's instruction counts), with 30 unit tests; RTL commit trace
       (`+trace=`) in the same format, checked against a golden trace;
+      lockstep checker (`tools/lockstep.py`, 11 unit tests) comparing
+      RTL and ISS on every program, about 27,000 instructions in total;
       assembled program tests (`arith.s`:
       every ALU instruction, 32 hand-checked final values; `loadstore.s`:
       every load/store width, sign/zero extension, sub-word stores merged

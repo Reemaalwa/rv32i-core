@@ -27,6 +27,11 @@ from rviss import ISS, Commit, parse_readmemh  # noqa: E402
 PROGRAMS = os.path.join(ROOT, "programs")
 
 
+def read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
 def machine(src):
     iss = ISS()
     iss.load_program(assemble(src))
@@ -280,7 +285,7 @@ class TraceAndFiles(unittest.TestCase):
                                  2: 1})
 
     def test_image_and_source_runs_agree(self):
-        prog = assemble(open(os.path.join(PROGRAMS, "array_sum.s")).read())
+        prog = assemble(read(os.path.join(PROGRAMS, "array_sum.s")))
         a = ISS()
         a.load_imem(parse_readmemh(prog.text_hex("t")))
         a.load_dmem(parse_readmemh(prog.data_hex("d")))
@@ -325,7 +330,7 @@ class Programs(unittest.TestCase):
                 iss = ISS()
                 rviss.load_file(iss, os.path.join(PROGRAMS, name + ".s"))
                 self.assertTrue(iss.run(100000))
-                expect = open(os.path.join(PROGRAMS, name + ".expect")).read()
+                expect = read(os.path.join(PROGRAMS, name + ".expect"))
                 checks, errors = iss.check_expect(expect, name + ".expect")
                 self.assertEqual(errors, [])
                 self.assertGreater(checks, 0)
@@ -353,10 +358,10 @@ class CommandLine(unittest.TestCase):
                                         "--trace", trace, "--dump", dump)
             self.assertEqual(status, 0, out)
             self.assertIn("PASS rviss", out)
-            self.assertEqual(open(trace).read(),
+            self.assertEqual(read(trace),
                              "00000000 00700513 x10 00000007\n"
                              "00000004 00100073\n")
-            self.assertIn("x10 00000007\n", open(dump).read())
+            self.assertIn("x10 00000007\n", read(dump))
 
             with open(exp, "w") as f:
                 f.write("x10 8\n")

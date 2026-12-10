@@ -335,3 +335,64 @@ Design decisions:
 
 Next: step 22 Python golden-model ISS, step 23 ISS unit tests, step 24
 RTL commit trace per retired instruction.
+
+2026-12-09 (19:57 run)
+----------------------
+Steps completed: 22, 23, 24, 25 (25/45). The verification backbone is
+in place: an independent golden-model ISS, a commit trace out of the
+RTL, and a lockstep checker that compares the two instruction by
+instruction on every program.
+
+Commits:
+- rviss: golden-model ISS (tools/rviss.py), written from the ISA spec
+  rather than from the RTL. Runs .s sources or the same $readmemh
+  images the RTL loads, writes a commit trace, dumps and checks
+  tb_core_run expectation files. `make iss PROG=...` runs it.
+- rviss: 30 unit tests with hand-worked spec values: every ALU op
+  (wrap-around, shift amounts from rs2[4:0], signed vs unsigned
+  compares, sign-extended immediates), loads with sign/zero extension,
+  sub-word store merging, misaligned and out-of-range accesses, all six
+  branch conditions, JAL/JALR links and bit-0 clearing, ECALL/EBREAK,
+  FENCE, ten illegal encodings, trace format, $readmemh parsing, the
+  expect checker and the CLI. Also runs every programs/*.s on the ISS
+  against its .expect file. make test now runs all Python suites.
+- tb_core_run: +trace=<file> commit trace. At each falling edge the
+  testbench logs pc, encoding, register write-back and store for the
+  instruction about to commit; the halting ECALL/EBREAK gets its own
+  line. make run takes TRACE=, and make test diffs the trace of sum.s
+  against a checked-in golden trace (tb/data/sum.trace).
+- lockstep: tools/lockstep.py runs the ISS and compares its commits
+  with the RTL trace; on the first divergence it prints context and
+  names the differing field (pc, instruction, register write, store,
+  or one side running longer). 11 unit tests. make test runs a
+  lockstep_<name> target for every program. This commit includes
+  this devlog entry and closes file handles in the ISS tests.
+
+Tests: make test passes: 69 Python unit tests (28 assembler, 30 ISS,
+11 lockstep) + 16 testbench runs + 6 lockstep runs. RTL and ISS agree
+on all 27,037 traced instructions (calls.s alone is 23,114). The ISS
+met every hand-written .expect file on the first run, with the same
+instruction counts as the RTL. As a check that lockstep really catches
+bugs, SLTU in the ALU was temporarily changed to a signed compare: the
+.expect-based run would only show a wrong final register, but lockstep
+stopped at instruction 17 of arith.s and printed "register write: rtl
+x15 <- 00000001, iss x15 <- 00000000". (The RTL was restored.)
+
+Design decisions:
+- Trace format is plain text, one line per instruction:
+  "<pc> <instr>[ x<rd> <val>][ s<b|h|w> <addr> <data>]". Easy to diff,
+  grep and read, and identical from both sides, so even plain `diff`
+  works.
+- The ISS deliberately copies two RTL corners that are not spec
+  behaviour yet (illegal instructions act as NOPs; misaligned accesses
+  use the containing aligned lane), documented in its docstring, so
+  lockstep stays exact. Both change together with traps in step 40.
+- Data memory in the ISS is word-based with the same out-of-range rules
+  as dmem.sv (reads 0, writes ignored), leaving room for MMIO later.
+- Icarus 12 has no `break`, and its $fdisplay writes CRLF on Windows;
+  the trace loop logs the halting instruction after the loop, and the
+  comparisons ignore trailing CRs.
+
+Next: step 26 constrained-random instruction program generator, step
+27 random lockstep regression over many seeds in make test, step 28
+memory-mapped tohost console.

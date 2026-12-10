@@ -30,12 +30,16 @@ RUNS  := tb_imem_alt trace_sum
 # tb_core_run and checked against programs/<name>.expect.
 PROGRAMS  := $(basename $(notdir $(wildcard programs/*.s)))
 PROG_RUNS := $(addprefix prog_,$(PROGRAMS))
+# Lockstep runs: the same programs with the RTL commit trace compared,
+# instruction by instruction, against the golden-model ISS.
+LOCKSTEP_RUNS := $(addprefix lockstep_,$(PROGRAMS))
 
-.PHONY: test test_py test_asm test_iss clean run iss $(TESTS) $(RUNS) $(PROG_RUNS)
+.PHONY: test test_py test_asm test_iss test_lockstep clean run iss $(TESTS) $(RUNS) \
+        $(PROG_RUNS) $(LOCKSTEP_RUNS)
 .SECONDARY:
 
-test: test_py $(TESTS) $(RUNS) $(PROG_RUNS)
-	@echo "All $(words $(TESTS) $(RUNS) $(PROG_RUNS)) testbench runs and the assembler + ISS unit tests passed."
+test: test_py $(TESTS) $(RUNS) $(PROG_RUNS) $(LOCKSTEP_RUNS)
+	@echo "All $(words $(TESTS) $(RUNS) $(PROG_RUNS)) testbench runs, $(words $(LOCKSTEP_RUNS)) RTL-vs-ISS lockstep runs and the Python unit tests passed."
 
 # Python unit tests (stdlib unittest, no dependencies): all of them, or
 # just the assembler's or the ISS's.
@@ -45,6 +49,8 @@ test_asm:
 	$(PYTHON) -m unittest discover -s tools/tests -p test_rvasm.py
 test_iss:
 	$(PYTHON) -m unittest discover -s tools/tests -p test_rviss.py
+test_lockstep:
+	$(PYTHON) -m unittest discover -s tools/tests -p test_lockstep.py
 
 $(TESTS): %: build/%.vvp
 	$(VVP) -n $<
@@ -58,6 +64,10 @@ build/prog/%.hex build/prog/%.dmem: programs/%.s $(ASM)
 $(PROG_RUNS): prog_%: build/tb_core_run.vvp build/prog/%.hex programs/%.expect
 	$(VVP) -n $< +quiet +imem=build/prog/$*.hex +dmem=build/prog/$*.dmem \
 	    +expect=programs/$*.expect
+
+$(LOCKSTEP_RUNS): lockstep_%: build/tb_core_run.vvp build/prog/%.hex $(ISS) tools/lockstep.py
+	$(VVP) -n $< +quiet +imem=build/prog/$*.hex +dmem=build/prog/$*.dmem 	    +trace=build/prog/$*.trace
+	$(PYTHON) tools/lockstep.py build/prog/$*.hex --dmem build/prog/$*.dmem 	    --rtl build/prog/$*.trace
 
 # The RTL commit trace of programs/sum.s must match a checked-in golden
 # trace line for line (CRLF from Icarus on Windows is ignored).
