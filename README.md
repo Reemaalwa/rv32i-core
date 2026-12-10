@@ -21,7 +21,8 @@ rtl/   synthesizable SystemVerilog
 tb/    self-checking testbenches
 tb/data/  memory images used by the testbenches
 programs/ assembly test programs (.s) and their expected final
-          states (.expect), run by `make test`
+          states (.expect) and console output (.console), run by
+          `make test`
 tools/rvasm.py  RV32I assembler (Python 3, no dependencies)
 tools/rviss.py  golden-model instruction set simulator
 tools/lockstep.py  RTL-vs-ISS commit-trace comparison
@@ -145,6 +146,31 @@ FAIL lockstep build/prog/arith.hex: divergence at instruction 17:
   - register write: rtl x15 <- 00000001, iss x15 <- 00000000
 ```
 
+### Console output
+
+A store of any width to `0x10000000` sends its low byte to a console,
+in both the RTL testbench and the ISS. The address is past the end of
+data memory, so it changes no RAM and reads as 0. `programs/hello.s`
+prints text and numbers with small `puts` / `print_hex` / `print_dec`
+routines (decimal by subtracting powers of ten, since RV32I has no
+divide):
+
+```
+$ make run PROG=programs/hello.s
+console: Hello from rv32i-core!
+console: sum 1..100 = 5050
+console: magic = 0xdeadbeef
+console: -12345 = -12345
+console: INT_MIN = -2147483648
+console: zero = 0
+console: bye
+tb_core_run: build/run.hex halted at pc=000000d0 after 1549 instructions
+```
+
+`CONSOLE=<file>` on `make run` / `make iss` saves the raw bytes. Any
+program with a `programs/<name>.console` file has its output checked
+byte for byte on both the RTL and the ISS (`make console_<name>`).
+
 ### Random programs
 
 `tools/rvgen.py` writes a constrained-random assembly program from a seed
@@ -217,7 +243,9 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       (halt, PC + all registers) and at the end (whole data memory) against
       a reference model on directed and random programs, plus a harness
       that runs program files to halt and checks their final state
-- [ ] Software tooling (12/13): random lockstep regression
+- [x] Software tooling (13/13): memory-mapped console at `0x10000000`
+      (RTL testbench and ISS, `hello.s` output checked byte for byte);
+      random lockstep regression
       (`tools/regress.py`, 50 seeds in `make test`, 200 seeds and
       28,866 instructions clean, 7 unit tests with fault injection);
       constrained-random program generator

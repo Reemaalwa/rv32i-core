@@ -4,7 +4,7 @@
 Usage:
     python3 tools/rviss.py prog.s|prog.hex [--dmem prog.dmem]
                            [--max-steps N] [--trace FILE] [--dump FILE]
-                           [--expect FILE] [--quiet]
+                           [--expect FILE] [--console FILE] [--quiet]
 
 The ISS executes one RV32I instruction per step, written straight from the
 ISA spec rather than from the RTL, so the two can be compared. It models
@@ -15,7 +15,10 @@ the same system as tb/tb_core_run.sv:
     - instruction fetch past the end of imem reads 0 (an illegal word);
     - data accesses past the end of dmem read 0 and ignore writes;
     - ECALL and EBREAK halt the machine with the pc left on them;
-    - FENCE is a NOP.
+    - FENCE is a NOP;
+    - a store of any width to CONSOLE (0x10000000) sends its low byte to
+      the console (--console FILE, or printed after the run). The address
+      is past the end of dmem, so loads from it read 0.
 
 Two corners of the current RTL are not spec behaviour yet, and the ISS
 copies them on purpose so lockstep comparison stays exact until the core
@@ -58,6 +61,7 @@ OP_LUI, OP_AUIPC, OP_JAL, OP_JALR = 0x37, 0x17, 0x6F, 0x67
 OP_BRANCH, OP_LOAD, OP_STORE = 0x63, 0x03, 0x23
 OP_IMM, OP_REG, OP_FENCE, OP_SYSTEM = 0x13, 0x33, 0x0F, 0x73
 ECALL, EBREAK = 0x00000073, 0x00100073
+CONSOLE = 0x10000000          # memory-mapped console (store-only)
 
 
 class ISSError(Exception):
@@ -139,6 +143,7 @@ class ISS:
         self.pc = 0
         self.halted = False
         self.instret = 0                        # instructions before the halt
+        self.console = bytearray()              # bytes stored to CONSOLE
 
     # -- loading -------------------------------------------------------------
     @staticmethod
@@ -190,6 +195,8 @@ class ISS:
 
     def store(self, addr, value, width):
         """Write `width` bytes; returns the data actually stored."""
+        if (addr & MASK32) == CONSOLE:          # console: low byte is a char
+            self.console.append(value & 0xFF)
         wa = (addr & MASK32) >> 2
         if width == 4:
             shift, mask = 0, MASK32
@@ -417,6 +424,8 @@ def main(argv=None):
     ap.add_argument("--trace", help="write the commit trace here")
     ap.add_argument("--dump", help="write the final state here")
     ap.add_argument("--expect", help="check the final state against this")
+    ap.add_argument("--console", help="write the console output here "
+                    "(default: print it)")
     ap.add_argument("--quiet", action="store_true",
                     help="do not print the register table")
     args = ap.parse_args(argv)
@@ -446,6 +455,12 @@ def main(argv=None):
         print("FAIL %s: no ECALL/EBREAK within %d instructions (pc=%08x)"
               % (args.program, args.max_steps, iss.pc))
         status = 1
+    if args.console:
+        with open(args.console, "wb") as f:
+            f.write(bytes(iss.console))
+    elif iss.console:
+        for line in iss.console.decode("latin-1").splitlines():
+            print("console: %s" % line)
     if not args.quiet:
         for r in range(0, 32, 4):
             print("  " + "   ".join("x%-2d %08x" % (k, iss.regs[k])

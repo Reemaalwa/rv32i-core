@@ -1,0 +1,7 @@
+Hello from rv32i-core!
+sum 1..100 = 5050
+magic = 0xdeadbeef
+-12345 = -12345
+INT_MIN = -2147483648
+zero = 0
+bye

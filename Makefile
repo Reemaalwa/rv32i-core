@@ -4,10 +4,11 @@
 #   make prog_sum    assemble programs/sum.s, run it on the core and check
 #                    programs/sum.expect
 #   make run PROG=programs/sum.s [DMEM=file] [EXPECT=file] [DUMP=file]
-#            [TRACE=file]
+#            [TRACE=file] [CONSOLE=file]
 #                    run a program (.s source or .hex image) to halt and
-#                    print the registers
+#                    print the registers (and its console output)
 #   make iss PROG=programs/sum.s [DMEM=file] [EXPECT=file] [TRACE=file]
+#            [CONSOLE=file]
 #                    run a program on the Python golden-model ISS instead
 #   make clean
 
@@ -35,11 +36,11 @@ PROG_RUNS := $(addprefix prog_,$(PROGRAMS))
 LOCKSTEP_RUNS := $(addprefix lockstep_,$(PROGRAMS))
 
 .PHONY: test test_py test_asm test_iss test_lockstep test_gen test_regress gen regress clean run iss $(TESTS) $(RUNS) \
-        $(PROG_RUNS) $(LOCKSTEP_RUNS)
+        $(PROG_RUNS) $(LOCKSTEP_RUNS) $(CONSOLE_RUNS)
 .SECONDARY:
 
-test: test_py $(TESTS) $(RUNS) $(PROG_RUNS) $(LOCKSTEP_RUNS) regress
-	@echo "All $(words $(TESTS) $(RUNS) $(PROG_RUNS)) testbench runs, $(words $(LOCKSTEP_RUNS)) RTL-vs-ISS lockstep runs, $(SEEDS) random lockstep seeds and the Python unit tests passed."
+test: test_py $(TESTS) $(RUNS) $(PROG_RUNS) $(LOCKSTEP_RUNS) $(CONSOLE_RUNS) regress
+	@echo "All $(words $(TESTS) $(RUNS) $(PROG_RUNS) $(CONSOLE_RUNS)) testbench runs, $(words $(LOCKSTEP_RUNS)) RTL-vs-ISS lockstep runs, $(SEEDS) random lockstep seeds and the Python unit tests passed."
 
 # Random lockstep regression: SEEDS constrained-random programs (tools/rvgen.py)
 # starting at seed START, each run on the RTL and compared with the ISS.
@@ -90,6 +91,20 @@ $(LOCKSTEP_RUNS): lockstep_%: build/tb_core_run.vvp build/prog/%.hex $(ISS) tool
 	$(VVP) -n $< +quiet +imem=build/prog/$*.hex +dmem=build/prog/$*.dmem 	    +trace=build/prog/$*.trace
 	$(PYTHON) tools/lockstep.py build/prog/$*.hex --dmem build/prog/$*.dmem 	    --rtl build/prog/$*.trace
 
+# Console runs: a program with a programs/<name>.console file must print
+# exactly that text on the memory-mapped console, on the RTL and the ISS.
+CONSOLE_PROGS := $(basename $(notdir $(wildcard programs/*.console)))
+CONSOLE_RUNS  := $(addprefix console_,$(CONSOLE_PROGS))
+
+$(CONSOLE_RUNS): console_%: build/tb_core_run.vvp build/prog/%.hex programs/%.console $(ISS)
+	$(VVP) -n $< +quiet +imem=build/prog/$*.hex +dmem=build/prog/$*.dmem \
+	    +console=build/prog/$*.rtl.out
+	diff -u programs/$*.console build/prog/$*.rtl.out
+	$(PYTHON) $(ISS) build/prog/$*.hex --dmem build/prog/$*.dmem --quiet \
+	    --console build/prog/$*.iss.out
+	diff -u programs/$*.console build/prog/$*.iss.out
+	@echo "PASS console_$* (RTL and ISS print programs/$*.console)"
+
 # The RTL commit trace of programs/sum.s must match a checked-in golden
 # trace line for line (CRLF from Icarus on Windows is ignored).
 trace_sum: build/tb_core_run.vvp build/prog/sum.hex
@@ -106,12 +121,12 @@ run: build/tb_core_run.vvp
 	$(if $(PROG),,$(error usage: make run PROG=<file.s or file.hex>))
 	$(if $(RUN_ASM),$(PYTHON) $(ASM) $(PROG) -o build/run.hex --dmem build/run.dmem)
 	$(VVP) -n $< +imem=$(RUN_HEX) $(if $(RUN_DMEM),+dmem=$(RUN_DMEM)) \
-	    $(if $(EXPECT),+expect=$(EXPECT)) $(if $(DUMP),+dump=$(DUMP)) 	    $(if $(TRACE),+trace=$(TRACE))
+	    $(if $(EXPECT),+expect=$(EXPECT)) $(if $(DUMP),+dump=$(DUMP)) 	    $(if $(TRACE),+trace=$(TRACE)) $(if $(CONSOLE),+console=$(CONSOLE))
 
 # make iss: same program, golden-model ISS (tools/rviss.py, plain Python).
 iss:
 	$(if $(PROG),,$(error usage: make iss PROG=<file.s or file.hex>))
-	$(PYTHON) $(ISS) $(PROG) $(if $(DMEM),--dmem $(DMEM)) 	    $(if $(EXPECT),--expect $(EXPECT)) $(if $(TRACE),--trace $(TRACE)) 	    $(if $(DUMP),--dump $(DUMP))
+	$(PYTHON) $(ISS) $(PROG) $(if $(DMEM),--dmem $(DMEM)) 	    $(if $(EXPECT),--expect $(EXPECT)) $(if $(TRACE),--trace $(TRACE)) 	    $(if $(DUMP),--dump $(DUMP)) $(if $(CONSOLE),--console $(CONSOLE))
 
 build/%.vvp: tb/%.sv $(RTL) $(HDRS)
 	$(IVERILOG) $(IVFLAGS) -s $* -o $@ $< $(RTL)

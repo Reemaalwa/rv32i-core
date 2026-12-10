@@ -396,3 +396,62 @@ Design decisions:
 Next: step 26 constrained-random instruction program generator, step
 27 random lockstep regression over many seeds in make test, step 28
 memory-mapped tohost console.
+
+2026-12-09 (21:59 run)
+----------------------
+Steps completed: 26, 27, 28 (28/45). The software-tooling phase is
+done: random programs now run through the RTL and the ISS in lockstep
+on every make test, and programs can print.
+
+Commits:
+- 3e677d0 rvgen: tools/rvgen.py writes a seeded constrained-random
+  assembly program (same seed, same program). Random blocks of ALU
+  ops, full 32-bit constants, loads/stores of every width, forward
+  branches, JAL, auipc+JALR (sometimes with an odd offset, so bit 0
+  must be cleared), short counted loops and FENCE, ending in ECALL or
+  EBREAK. 10 unit tests run 12 seeds on the ISS and check that every
+  program halts, runs no illegal instruction, keeps accesses aligned
+  and in the buffer, respects the reserved registers, takes and skips
+  plenty of branches, and that together they cover all 40 RV32I
+  instructions. make gen SEED=n.
+- 759883f regress: tools/regress.py, per seed: generate, assemble,
+  run on the RTL with +trace, lockstep-compare with the ISS. Passing
+  seeds leave no files; failing seeds keep theirs and print the
+  divergence plus copy-paste repro commands. make test runs 50 seeds;
+  make regress SEEDS=n START=s BLOCKS=n for more. 7 unit tests use a
+  fake simulator (tools/tests/fake_sim.py) that flips a result bit,
+  crashes or writes no trace, so the failure paths are tested too.
+- (this commit) console: a store of any width to 0x10000000 sends its
+  low byte to a console, in both tb_core_run (+console=<file>, lines
+  also printed as "console: ...") and the ISS (--console). make
+  run/iss take CONSOLE=. programs/hello.s prints a greeting, 5050,
+  0xdeadbeef, -12345, INT_MIN and 0 using puts/print_hex/print_dec
+  (decimal by subtracting powers of ten, since RV32I has no divide).
+  Any programs/<name>.console is checked byte-for-byte on RTL and ISS
+  by a console_<name> target. 4 new ISS tests.
+
+Tests: make test passes: 90 Python unit tests, 18 testbench runs,
+7 lockstep runs and 50 random seeds (7,156 instructions). A one-off
+200-seed regression was clean (28,866 instructions). Bug-finding
+check: SRA was broken only for shamt == 31; the directed programs did
+not notice, the random regression flagged seeds 32, 37 and 45 of 50.
+That is why the default is 50 seeds and not 25. The RTL was restored.
+
+Design decisions:
+- Random programs are safe by construction rather than filtered:
+  x31 is a fixed base pointer into a 256-byte buffer (aligned offsets
+  only), x30 is the loop counter, x29 the auipc scratch; control flow
+  only goes forward except loop back edges. So no random program can
+  hang, fault or touch memory it does not own, and every failure is a
+  real RTL/ISS disagreement.
+- Misaligned and illegal cases are kept out of random programs until
+  traps exist (step 40); they will be added to rvgen then.
+- The console address is past the end of dmem, which already ignores
+  out-of-range writes and reads 0 there, so no RTL change was needed:
+  the console is a testbench device, like a UART model.
+- Console files are opened "wb" in the testbench so Windows does not
+  turn \n into \r\n.
+
+Next: the pipelined core. Step 29 5-stage IF/ID/EX/MEM/WB pipeline
+registers (no hazard handling yet), step 30 register-file
+write-before-read bypass, step 31 forwarding unit.

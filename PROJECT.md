@@ -49,7 +49,7 @@ Run everything with `make test`.
 - [x] 25. Lockstep checker: compare RTL trace against ISS trace
 - [x] 26. Constrained-random instruction program generator
 - [x] 27. Random regression (many seeds) wired into `make test`
-- [ ] 28. Memory-mapped `tohost` console output for printing from programs
+- [x] 28. Memory-mapped `tohost` console output for printing from programs
 
 ### Pipelined core
 - [ ] 29. 5-stage pipeline: IF/ID/EX/MEM/WB stage registers (no hazards handled)

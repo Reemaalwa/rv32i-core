@@ -1,0 +1,5 @@
+# hello.s: the console text itself is checked against hello.console
+pc 000000d0      # the ecall after the last puts
+x2 00004000     # sp untouched by the leaf routines
+x8 10000000      # s0 = CONSOLE
+x9 000013ba      # s1 = 1 + 2 + ... + 100 = 5050

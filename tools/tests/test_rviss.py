@@ -320,7 +320,7 @@ class Programs(unittest.TestCase):
     with the same instruction counts the RTL reports."""
 
     INSTRET = {"sum": 37, "array_sum": 24, "arith": 36, "loadstore": 40,
-               "loops": 3781, "calls": 23113}
+               "loops": 3781, "calls": 23113, "hello": 1549}
 
     def test_all_programs(self):
         names = sorted(f[:-2] for f in os.listdir(PROGRAMS) if f.endswith(".s"))
@@ -338,7 +338,46 @@ class Programs(unittest.TestCase):
                     self.assertEqual(iss.instret, self.INSTRET[name])
 
 
+class Console(unittest.TestCase):
+    """Stores to CONSOLE (0x10000000) print their low byte."""
+
+    def test_stores_of_every_width_print_the_low_byte(self):
+        iss = run("li s0, 0x10000000\n li t0, 0x12345648\n"
+                  "sb t0, 0(s0)\n sh t0, 0(s0)\n sw t0, 0(s0)\n"
+                  "li t0, 'i'\n sb t0, 0(s0)\n")
+        self.assertEqual(bytes(iss.console), b"HHHi")
+
+    def test_console_is_not_memory(self):
+        iss = run("li s0, 0x10000000\n li t0, 'x'\n sb t0, 0(s0)\n"
+                  "lw a0, 0(s0)\n sb t0, 1(s0)\n sb t0, -4(s0)\n")
+        self.assertEqual(iss.regs[10], 0)          # loads read 0
+        self.assertEqual(bytes(iss.console), b"x")  # only the exact address
+        self.assertEqual(sum(iss.dmem), 0)          # RAM untouched
+
+    def test_hello_program(self):
+        iss = ISS()
+        rviss.load_file(iss, os.path.join(PROGRAMS, "hello.s"))
+        self.assertTrue(iss.run(100000))
+        with open(os.path.join(PROGRAMS, "hello.console"), "rb") as f:
+            self.assertEqual(bytes(iss.console), f.read())
+
+
 class CommandLine(unittest.TestCase):
+    def test_console_option_and_default_printing(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "p.s")
+            with open(src, "w") as f:
+                f.write("li s0, 0x10000000\n li t0, 'o'\n sb t0, 0(s0)\n"
+                        "li t0, 10\n sb t0, 0(s0)\n ebreak\n")
+            out_file = os.path.join(d, "c")
+            status, out = self.run_main(src, "--quiet", "--console", out_file)
+            self.assertEqual(status, 0)
+            with open(out_file, "rb") as f:
+                self.assertEqual(f.read(), b"o\n")
+            self.assertNotIn("console:", out)
+            status, out = self.run_main(src, "--quiet")
+            self.assertIn("console: o\n", out)
+
     def run_main(self, *args):
         out = io.StringIO()
         with redirect_stdout(out):

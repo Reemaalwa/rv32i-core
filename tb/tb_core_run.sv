@@ -12,6 +12,8 @@
 //   +dump=<file>      write the final state in the expectation-file format
 //   +trace=<file>     write a commit trace, one line per executed
 //                     instruction (format below, shared with tools/rviss.py)
+//   +console=<file>   write the memory-mapped console's bytes to a file
+//                     (stores to 0x10000000; lines are also printed)
 //   +quiet            do not print the register table
 //
 // Expectation / dump file format, one item per line, `#` starts a comment:
@@ -171,6 +173,24 @@ module tb_core_run;
         $fdisplay(trace_fd, "%s", s);
     endtask
 
+    // Memory-mapped console: a store of any width to CONSOLE sends its low
+    // byte out. The address is past the end of dmem, so the store changes
+    // no memory and loads from it read 0 (same model as tools/rviss.py).
+    // Complete lines are shown as "console: ..." as they are printed;
+    // +console=<file> also writes the raw bytes to a file.
+    localparam logic [31:0] CONSOLE = 32'h1000_0000;
+    string console_file, console_line = "";
+    int    console_fd = 0;
+
+    task automatic console_put(input logic [7:0] ch);
+        if (console_fd != 0) $fwrite(console_fd, "%c", ch);
+        if (ch == 8'h0A) begin
+            $display("console: %s", console_line);
+            console_line = "";
+        end else
+            console_line = $sformatf("%s%c", console_line, ch);
+    endtask
+
     task automatic print_regs();
         for (int r = 0; r < 32; r += 4)
             $display("  x%-2d %h   x%-2d %h   x%-2d %h   x%-2d %h",
@@ -193,6 +213,12 @@ module tb_core_run;
             if (trace_fd == 0)
                 $fatal(1, "tb_core_run: cannot write trace file %s", trace_file);
         end
+        if ($value$plusargs("console=%s", console_file)) begin
+            console_fd = $fopen(console_file, "wb");   // raw bytes, no CRLF
+            if (console_fd == 0)
+                $fatal(1, "tb_core_run: cannot write console file %s",
+                       console_file);
+        end
 
         rst = 1;
         @(posedge clk); @(posedge clk);
@@ -204,11 +230,15 @@ module tb_core_run;
         cycles = 0;
         while (!halt && cycles < max_cycles) begin
             if (trace_fd != 0) trace_commit();
+            if (dut.dmem_we && dut.dmem_addr == CONSOLE)
+                console_put(dut.dmem_wdata[7:0]);
             @(negedge clk);
             cycles++;
         end
         if (trace_fd != 0 && halt) trace_commit();
         if (trace_fd != 0) $fclose(trace_fd);
+        if (console_line.len() > 0) $display("console: %s", console_line);
+        if (console_fd != 0) $fclose(console_fd);
 
         if (!halt)
             fail($sformatf("%s: no ECALL/EBREAK within %0d cycles (pc=%h)",
