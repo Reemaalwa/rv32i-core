@@ -4,7 +4,7 @@
 # data, store address, load address (pointer chasing), a sign-extended
 # byte, a branch operand and a JALR base, plus a load into x0 (no stall)
 # and a load-use in every iteration of a loop.
-# Control hazards are still open until step 33, so every branch and jump
+# Written before the branch flush (step 33), so every branch and jump
 # keeps two NOPs after it.
 # Expected final state, worked out by hand, is in loaduse.expect.
 

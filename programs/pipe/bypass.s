@@ -2,8 +2,9 @@
 # in between), the closest spacing that is correct with the register
 # file's write-before-read bypass (step 30) but no forwarding. The reader
 # is in ID in the same cycle the writer is in WB, so without the bypass it
-# would read the stale value. Branches and jumps still have two NOPs after
-# them (no flush yet). Expected final state is in bypass.expect.
+# would read the stale value. Branches and jumps have two NOPs after them
+# (written before the flush in step 33). Expected final state is in
+# bypass.expect.
 
         .text
         addi  x1, x0, 10            # n

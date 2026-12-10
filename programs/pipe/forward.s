@@ -2,8 +2,10 @@
 # (step 31): MEM -> EX and WB -> EX for ALU operands, branch operands,
 # store addresses and store data, MEM winning over WB for two writes to
 # the same register, x0 never forwarded, and load data forwarded from WB.
-# Two rules still hold until steps 32-33: one instruction between a load
-# and its first use, and two NOPs after every branch and jump.
+# Written before steps 32-33, so it keeps one instruction between a load
+# and its first use and two NOPs after every branch and jump; those are no
+# longer needed (see loaduse.s and control.s) but the program still tests
+# forwarding exactly as written.
 # Expected final state, worked out by hand, is in forward.expect.
 
         .text

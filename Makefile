@@ -43,7 +43,7 @@ LOCKSTEP_RUNS := $(addprefix lockstep_,$(PROGRAMS))
 .SECONDARY:
 
 test: test_py $(TESTS) $(RUNS) $(PROG_RUNS) $(LOCKSTEP_RUNS) $(CONSOLE_RUNS) regress
-	@echo "All $(words $(TESTS) $(RUNS) $(PROG_RUNS) $(CONSOLE_RUNS)) testbench runs, $(words $(PIPE_RUNS)) pipeline program runs, $(words $(LOCKSTEP_RUNS)) RTL-vs-ISS lockstep runs, $(SEEDS) random lockstep seeds and the Python unit tests passed."
+	@echo "All $(words $(TESTS) $(RUNS) $(PROG_RUNS) $(CONSOLE_RUNS)) testbench runs, $(words $(PIPE_RUNS) $(PP_RUNS) $(PP_CONSOLE) pp_trace_sum) pipeline program runs, $(words $(LOCKSTEP_RUNS) $(PP_RUNS)) RTL-vs-ISS lockstep runs, $(SEEDS) random lockstep seeds and the Python unit tests passed."
 
 # Random lockstep regression: SEEDS constrained-random programs (tools/rvgen.py)
 # starting at seed START, each run on the RTL and compared with the ISS.
@@ -128,6 +128,33 @@ $(PIPE_RUNS): pipe_%: build/tb_core_run_pipe.vvp build/tb_core_run.vvp build/pro
 	    +dmem=build/prog/pipe/$*.dmem +expect=programs/pipe/$*.expect
 	$(PYTHON) $(ISS) build/prog/pipe/$*.hex --dmem build/prog/pipe/$*.dmem \
 	    --quiet --expect programs/pipe/$*.expect
+
+# Every normal program on the pipelined core as well, with no changes to
+# the programs: its .expect file, a lockstep run of the pipeline's commit
+# trace against the ISS, its console output, and the golden sum trace.
+#   make pp_<name>   expect + lockstep on core_pipe
+PP_RUNS      := $(addprefix pp_,$(PROGRAMS))
+PP_CONSOLE   := $(addprefix pp_console_,$(CONSOLE_PROGS))
+.PHONY: $(PP_RUNS) $(PP_CONSOLE) pp_trace_sum
+test: $(PP_RUNS) $(PP_CONSOLE) pp_trace_sum
+
+$(PP_RUNS): pp_%: build/tb_core_run_pipe.vvp build/prog/%.hex programs/%.expect $(ISS) tools/lockstep.py
+	$(VVP) -n $< +quiet +imem=build/prog/$*.hex +dmem=build/prog/$*.dmem \
+	    +expect=programs/$*.expect +trace=build/prog/$*.pipe.trace
+	$(PYTHON) tools/lockstep.py build/prog/$*.hex --dmem build/prog/$*.dmem \
+	    --rtl build/prog/$*.pipe.trace
+
+$(PP_CONSOLE): pp_console_%: build/tb_core_run_pipe.vvp build/prog/%.hex programs/%.console
+	$(VVP) -n $< +quiet +imem=build/prog/$*.hex +dmem=build/prog/$*.dmem \
+	    +console=build/prog/$*.pipe.out
+	diff -u programs/$*.console build/prog/$*.pipe.out
+	@echo "PASS pp_console_$* (core_pipe prints programs/$*.console)"
+
+pp_trace_sum: build/tb_core_run_pipe.vvp build/prog/sum.hex
+	$(VVP) -n $< +quiet +imem=build/prog/sum.hex +dmem=build/prog/sum.dmem \
+	    +trace=build/sum.pipe.trace
+	diff --strip-trailing-cr -u tb/data/sum.trace build/sum.pipe.trace
+	@echo "PASS pp_trace_sum (core_pipe commit trace matches tb/data/sum.trace)"
 
 # The RTL commit trace of programs/sum.s must match a checked-in golden
 # trace line for line (CRLF from Icarus on Windows is ignored).

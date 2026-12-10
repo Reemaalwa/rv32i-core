@@ -57,7 +57,7 @@ Run everything with `make test`.
 - [x] 31. Forwarding unit (EX/MEM and MEM/WB -> EX) + unit test
 - [x] 32. Load-use hazard detection and stall
 - [x] 33. Control hazards: branch/jump resolution and pipeline flush
-- [ ] 34. Run every program test on the pipelined core
+- [x] 34. Run every program test on the pipelined core
 - [ ] 35. Random lockstep regression on the pipelined core
 - [ ] 36. Cycle and instret counters, CPI report
 - [ ] 37. Static branch prediction (backward-taken / forward-not-taken)

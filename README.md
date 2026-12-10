@@ -226,6 +226,34 @@ The driver's own tests (`make test_regress`) swap the RTL for a fake
 simulator that injects faults (a flipped result bit, a crash, a missing
 trace), so failure reporting is tested too.
 
+### Pipelined core
+
+`rtl/core_pipe.sv` is a classic 5-stage IF/ID/EX/MEM/WB pipeline with
+forwarding (MEM->EX, WB->EX), a register-file write-before-read bypass,
+a one-cycle load-use stall (`rtl/hazard.sv`) and a two-instruction flush
+when a branch or jump is taken in EX. It runs the same programs as the
+single-cycle core with no changes. `tb_core_run` drives it when built
+with `-DCORE_PIPE`; `make test` runs every program on it, checking the
+final state and comparing its commit trace with the ISS:
+
+```
+make pp_calls      # programs/calls.s on core_pipe: expect + lockstep
+make pipe_control  # programs/pipe/control.s on core_pipe, core_sc, ISS
+```
+
+| program  | instructions | core_sc cycles | core_pipe cycles |
+|----------|-------------:|---------------:|-----------------:|
+| arith    |           36 |             36 |               40 |
+| loops    |        3,781 |          3,781 |            6,181 |
+| calls    |       23,113 |         23,113 |           33,159 |
+| hello    |        1,549 |          1,549 |            2,515 |
+
+The pipeline takes more cycles because each taken branch costs two
+and each load-use pair one; the payoff in real hardware is a shorter
+clock period (one stage per cycle instead of the whole datapath), which
+this simulation does not model. Cycle counters, branch prediction and
+a proper CPI report are the next steps.
+
 ## Progress
 
 See [PROJECT.md](PROJECT.md) for the full 45-step plan.
@@ -271,7 +299,11 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       independent decoder, pseudo-op expansions, `li` on 2000+ random
       values, error messages, and bit-exact agreement with the old
       hand-encoded programs. Test programs are now written in assembly
-- [ ] Pipelined core (5/12): control hazards: branches and jumps resolve
+- [ ] Pipelined core (6/12): every program in `programs/` runs unchanged
+      on the pipeline (`make pp_<name>`): its `.expect` file, a lockstep
+      run of the pipeline's commit trace against the ISS (about 28,800
+      instructions), `hello.s`'s console output and the golden `sum`
+      trace; control hazards: branches and jumps resolve
       in EX and a redirect flushes the two wrong-path instructions behind
       them (predict not-taken: 2-cycle penalty when taken, none
       otherwise); `programs/pipe/control.s` puts register writes, stores

@@ -514,3 +514,60 @@ Design decisions:
 
 Next: step 32 load-use hazard detection and stall, step 33 branch and
 jump flush, then step 34 runs every existing program on the pipeline.
+
+2026-12-10 (01:59 run)
+----------------------
+Steps completed: 32, 33, 34 (34/45). The pipeline now handles every
+hazard and runs all existing programs unchanged.
+
+Commits:
+- 2955437 hazard: rtl/hazard.sv raises load_use when the instruction
+  in ID reads (as a real rs1/rs2 operand) the register a load in EX is
+  fetching; never for x0 or bubbles. core_pipe holds PC and IF/ID and
+  puts a bubble into ID/EX for that cycle, so the data then comes from
+  the WB forward. tb_hazard: every opcode with rs1/rs2/no match, edge
+  cases, and 20000 random cases against a table-driven model written
+  separately (20,039 checks). programs/pipe/loaduse.s uses a load
+  straight away in every way (ALU operands, store data and address,
+  pointer chasing, sign-extended byte, branch and JALR operands, a load
+  into x0, a load-use in each iteration of a loop).
+- 71a38bf pipe: a redirect from EX (taken branch, JAL, JALR) flushes
+  IF/ID and ID/EX; a halt in ID only stops fetch when it is not being
+  flushed. programs/pipe/control.s puts register writes, stores and
+  ECALLs in every wrong-path slot; it checks all six conditions taken
+  and not taken, branch-to-branch, back-to-back taken branches,
+  call/return, a load-use stall followed by a flush and a loop.
+- (this commit) Makefile: pp_<name> runs every programs/*.s on
+  core_pipe against its .expect and in lockstep with the ISS, plus
+  pp_console_hello and pp_trace_sum (the golden sum trace). README
+  gets a "Pipelined core" section with cycle counts. Stale comments in
+  the older pipe programs updated.
+
+Tests: make test passes: 20 testbench runs, 14 pipeline program runs,
+14 lockstep runs (7 on each core), 50 random seeds, all Python unit
+tests. All programs passed on the pipeline first time with no program
+changes. control.s takes exactly 118 cycles: 69 instructions + 4 to
+fill the pipe + 22 taken branches/jumps x 2 + 1 load-use stall, which
+matches the design on paper. Mutation checks (throwaway edits,
+reverted before committing): with load_use forced to 0, loaduse.s
+never halts and most checks fail; without the ID/EX flush, control.s
+halts at its first wrong-path ECALL after 6 instructions.
+
+Design decisions:
+- The hazard unit decodes which operands are really read from the
+  opcode, instead of comparing rs1/rs2 fields for every instruction.
+  Otherwise LUI/JAL/ECALL (whose "rs" bits are immediate bits) would
+  stall for nothing and skew the CPI numbers in step 39.
+- Stall and redirect never happen in the same cycle (a stall needs a
+  load in EX, and loads do not redirect), so their priority does not
+  matter; this is stated in the RTL.
+- Predict-not-taken falls out naturally: fetch carries on sequentially
+  and only a taken branch pays the two-cycle flush. Step 37 will add
+  backward-taken/forward-not-taken prediction.
+- Branches still resolve in EX (not ID). That keeps the comparator off
+  the forwarding-into-ID path and is the baseline the prediction and
+  CPI steps will improve on.
+
+Next: step 35 random lockstep regression on the pipeline, step 36
+cycle/instret counters and a CPI report, step 37 static branch
+prediction.
