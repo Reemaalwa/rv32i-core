@@ -1,0 +1,17 @@
+# Expected final state of programs/pipe/control.s, worked out by hand.
+# Any wrong-path instruction that ran would add 100 to a0/a2, write the
+# spill word, or halt early at a different pc.
+pc 000000f0          # the ecall after the loop, not an earlier wrong-path one
+x5 00000005          # t0
+x6 fffffffd          # t1 -3
+x7 ffffffff          # t2 loaded flag
+x8 00000300          # s0
+x10 00000008         # a0  eight correct-path steps, no +100s
+x11 00000003         # a1  three not-taken fall-throughs
+x12 0000000b         # a2  1 in func, +10 after the return
+x1 000000b4          # ra  return address of jal func
+x13 00000037         # a3  10 + 9 + ... + 1 = 55
+x28 00000000         # t3  loop counter
+mem 300 ffffffff     # flag
+mem 304 00000000     # spill: never written (both writers are wrong-path)
+mem 308 00000037     # loop result

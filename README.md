@@ -271,7 +271,13 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       independent decoder, pseudo-op expansions, `li` on 2000+ random
       values, error messages, and bit-exact agreement with the old
       hand-encoded programs. Test programs are now written in assembly
-- [ ] Pipelined core (4/12): load-use hazard unit (`rtl/hazard.sv`)
+- [ ] Pipelined core (5/12): control hazards: branches and jumps resolve
+      in EX and a redirect flushes the two wrong-path instructions behind
+      them (predict not-taken: 2-cycle penalty when taken, none
+      otherwise); `programs/pipe/control.s` puts register writes, stores
+      and ECALLs in every wrong-path slot and checks none of them run,
+      and the pipeline now retires exactly the ISS's instruction count;
+      load-use hazard unit (`rtl/hazard.sv`)
       stalls an instruction that reads a just-loaded register for one
       cycle (only real rs1/rs2 readers, never x0; `tb_hazard` checks
       20,000 cases against a separate model), so a load can be used
@@ -290,7 +296,5 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       `halt` when it retires). `tb_core_run` drives either core
       (`-DCORE_PIPE`), tracing the WB stage on the pipeline. Each
       `programs/pipe/*.s` program reaches the same hand-checked state on
-      the pipeline, `core_sc` and the ISS (`make pipe_<name>`). Still to
-      come: branch flush, after which every normal program runs
-      unchanged on the pipeline
+      the pipeline, `core_sc` and the ISS (`make pipe_<name>`)
 - [ ] Quality and docs (0/5)

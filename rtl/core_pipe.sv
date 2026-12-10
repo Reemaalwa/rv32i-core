@@ -27,10 +27,12 @@
 // loaded register right after the load is held in ID for one cycle by the
 // hazard unit (hazard.sv): PC and IF/ID hold, a bubble enters EX.
 //
-// Control hazards are not handled yet: the two instructions after a taken
-// branch or a jump are already in IF and ID when EX redirects the PC, and
-// they still run (like two delay slots), so programs fill them with NOPs.
-// Step 33 removes this restriction.
+// Control hazards: branches and jumps resolve in EX. By then the next two
+// sequential instructions are already in IF and ID; when EX redirects the
+// PC (taken branch, JAL, JALR) both are flushed (IF/ID and ID/EX become
+// bubbles), so a taken branch or jump costs two cycles and a not-taken
+// branch costs none (the core predicts not-taken). A wrong-path ECALL in
+// ID is flushed too and does not stop fetch.
 //
 // Halting: when ECALL/EBREAK reaches ID, fetch stops for good (the PC
 // freezes and bubbles enter ID), so nothing after it can change state.
@@ -221,16 +223,22 @@ module core_pipe (
             if (redirect)        pc <= redirect_pc;
             else if (!stall && !fetch_stop && !(id_valid && d_halt))
                 pc <= pc + 32'd4;
-            if (id_valid && d_halt) fetch_stop <= 1'b1;
+            // A halt in ID only counts if it is on the right path.
+            if (id_valid && d_halt && !redirect) fetch_stop <= 1'b1;
 
-            if (!stall) begin
+            // A redirect flushes the wrong-path instruction being fetched
+            // (it would enter ID) and the one in ID (it would enter EX).
+            if (redirect)
+                id_valid <= 1'b0;
+            else if (!stall)
                 id_valid <= !fetch_stop && !(id_valid && d_halt);
+            if (!stall) begin
                 id_pc    <= pc;
                 id_instr <= imem_rdata;
             end
 
-            // ---- ID -> EX (a bubble while ID is stalled) ----
-            ex_valid     <= id_valid && !stall;
+            // ---- ID -> EX (a bubble while ID is stalled or flushed) ----
+            ex_valid     <= id_valid && !stall && !redirect;
             ex_pc        <= id_pc;
             ex_instr     <= id_instr;
             ex_rs1_val   <= id_rs1_val;
