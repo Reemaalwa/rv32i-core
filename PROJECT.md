@@ -43,7 +43,7 @@ Run everything with `make test`.
 - [x] 19. Program test: loads/stores of every width
 - [x] 20. Program test: loops and branches (sum 1..N)
 - [x] 21. Program test: function calls and stack with JAL/JALR
-- [ ] 22. Python golden-model ISS
+- [x] 22. Python golden-model ISS
 - [ ] 23. ISS unit tests
 - [ ] 24. RTL commit-trace output (pc, instruction, rd write) per retired instruction
 - [ ] 25. Lockstep checker: compare RTL trace against ISS trace

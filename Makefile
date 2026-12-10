@@ -6,6 +6,8 @@
 #   make run PROG=programs/sum.s [DMEM=file] [EXPECT=file] [DUMP=file]
 #                    run a program (.s source or .hex image) to halt and
 #                    print the registers
+#   make iss PROG=programs/sum.s [DMEM=file] [EXPECT=file] [TRACE=file]
+#                    run a program on the Python golden-model ISS instead
 #   make clean
 
 IVERILOG ?= iverilog
@@ -13,6 +15,7 @@ VVP      ?= vvp
 PYTHON   ?= python3
 IVFLAGS  := -g2012 -Wall -Irtl
 ASM      := tools/rvasm.py
+ISS      := tools/rviss.py
 
 RTL   := $(wildcard rtl/*.sv)
 HDRS  := $(wildcard rtl/*.svh)
@@ -27,7 +30,7 @@ RUNS  := tb_imem_alt
 PROGRAMS  := $(basename $(notdir $(wildcard programs/*.s)))
 PROG_RUNS := $(addprefix prog_,$(PROGRAMS))
 
-.PHONY: test test_asm clean run $(TESTS) $(RUNS) $(PROG_RUNS)
+.PHONY: test test_asm clean run iss $(TESTS) $(RUNS) $(PROG_RUNS)
 .SECONDARY:
 
 test: test_asm $(TESTS) $(RUNS) $(PROG_RUNS)
@@ -60,6 +63,11 @@ run: build/tb_core_run.vvp
 	$(if $(RUN_ASM),$(PYTHON) $(ASM) $(PROG) -o build/run.hex --dmem build/run.dmem)
 	$(VVP) -n $< +imem=$(RUN_HEX) $(if $(RUN_DMEM),+dmem=$(RUN_DMEM)) \
 	    $(if $(EXPECT),+expect=$(EXPECT)) $(if $(DUMP),+dump=$(DUMP))
+
+# make iss: same program, golden-model ISS (tools/rviss.py, plain Python).
+iss:
+	$(if $(PROG),,$(error usage: make iss PROG=<file.s or file.hex>))
+	$(PYTHON) $(ISS) $(PROG) $(if $(DMEM),--dmem $(DMEM)) 	    $(if $(EXPECT),--expect $(EXPECT)) $(if $(TRACE),--trace $(TRACE)) 	    $(if $(DUMP),--dump $(DUMP))
 
 build/%.vvp: tb/%.sv $(RTL) $(HDRS)
 	$(IVERILOG) $(IVFLAGS) -s $* -o $@ $< $(RTL)

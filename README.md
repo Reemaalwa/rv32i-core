@@ -23,6 +23,7 @@ tb/data/  memory images used by the testbenches
 programs/ assembly test programs (.s) and their expected final
           states (.expect), run by `make test`
 tools/rvasm.py  RV32I assembler (Python 3, no dependencies)
+tools/rviss.py  golden-model instruction set simulator
 build/ simulation outputs and assembled programs (ignored by git)
 ```
 
@@ -86,6 +87,29 @@ Every `programs/<name>.s` is assembled and checked against
 one). A run fails if the program does
 not halt within `+max_cycles` (default 100000) or any expectation is wrong.
 
+### Golden-model ISS
+
+`tools/rviss.py` is an instruction set simulator written straight from the
+ISA spec, independent of the RTL. It models the same system as the RTL
+testbench (separate 16 KiB instruction and data memories at address 0,
+ECALL/EBREAK halt, FENCE as a NOP) and reads either assembly or the same
+`$readmemh` images the RTL loads:
+
+```
+make iss PROG=programs/calls.s EXPECT=programs/calls.expect
+python3 tools/rviss.py build/prog/sum.hex --dmem build/prog/sum.dmem \
+    --trace build/sum.trace --dump build/sum.state
+```
+
+`--trace` writes one line per executed instruction (the commit trace used
+for lockstep comparison against the RTL):
+
+```
+<pc> <instr>[ x<rd> <value>][ s<b|h|w> <addr> <data>]
+00000008 00110133 x2 0000000a
+00000010 00a12023 sw 00000200 00000037
+```
+
 ## Progress
 
 See [PROJECT.md](PROJECT.md) for the full 45-step plan.
@@ -103,7 +127,10 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       (halt, PC + all registers) and at the end (whole data memory) against
       a reference model on directed and random programs, plus a harness
       that runs program files to halt and checks their final state
-- [ ] Software tooling (6/13): assembled program tests (`arith.s`:
+- [ ] Software tooling (7/13): golden-model ISS (`tools/rviss.py`) that
+      runs assembly or hex images, writes a commit trace and checks
+      expectation files (agrees with every program's `.expect` and with
+      the RTL's instruction counts); assembled program tests (`arith.s`:
       every ALU instruction, 32 hand-checked final values; `loadstore.s`:
       every load/store width, sign/zero extension, sub-word stores merged
       into words, negative offsets, 33 checks; `loops.s`: count-up,
