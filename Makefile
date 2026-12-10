@@ -25,7 +25,7 @@ ISS      := tools/rviss.py
 RTL   := $(wildcard rtl/*.sv)
 HDRS  := $(wildcard rtl/*.svh)
 TESTS := tb_alu tb_regfile tb_immgen tb_decoder tb_branch_cmp tb_imem tb_dmem \
-         tb_core_sc
+         tb_core_sc tb_forward
 # Extra runs of an already-built testbench with different plusargs.
 RUNS  := tb_imem_alt trace_sum
 

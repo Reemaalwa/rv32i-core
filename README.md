@@ -271,16 +271,20 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       independent decoder, pseudo-op expansions, `li` on 2000+ random
       values, error messages, and bit-exact agreement with the old
       hand-encoded programs. Test programs are now written in assembly
-- [ ] Pipelined core (2/12): register-file write-before-read bypass
-      (`regfile #(.BYPASS(1))`, checked against the plain register file
-      in `tb_regfile`), so dependent instructions need only 3 slots
-      between them; `programs/pipe/bypass.s` runs at exactly that spacing
-      (and loops forever if the bypass is disabled). 5-stage IF/ID/EX/MEM/WB pipeline
+- [ ] Pipelined core (3/12): forwarding unit (`rtl/forward.sv`, MEM->EX
+      and WB->EX with MEM taking priority, never x0; `tb_forward` checks
+      40,000 cases against a separate model) feeding the ALU, branch
+      comparator and store data, so back-to-back dependent instructions
+      just work (`programs/pipe/forward.s`); register-file
+      write-before-read bypass (`regfile #(.BYPASS(1))`, checked against
+      the plain register file in `tb_regfile`; `programs/pipe/bypass.s`
+      loops forever without it); 5-stage IF/ID/EX/MEM/WB pipeline
       (`rtl/core_pipe.sv`) with valid bits per stage, branch/jump redirect
       from EX and a clean halt (fetch stops when ECALL/EBREAK is decoded,
       `halt` when it retires). `tb_core_run` drives either core
-      (`-DCORE_PIPE`), tracing the WB stage on the pipeline.
-      `programs/pipe/nohazard.s` (hazard-free by construction) reaches the
-      same hand-checked state on the pipeline, `core_sc` and the ISS
-      (`make pipe_nohazard`)
+      (`-DCORE_PIPE`), tracing the WB stage on the pipeline. Each
+      `programs/pipe/*.s` program reaches the same hand-checked state on
+      the pipeline, `core_sc` and the ISS (`make pipe_<name>`). Still to
+      come: load-use stall and branch flush, after which every normal
+      program runs unchanged on the pipeline
 - [ ] Quality and docs (0/5)

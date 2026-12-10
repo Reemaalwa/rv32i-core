@@ -455,3 +455,62 @@ Design decisions:
 Next: the pipelined core. Step 29 5-stage IF/ID/EX/MEM/WB pipeline
 registers (no hazard handling yet), step 30 register-file
 write-before-read bypass, step 31 forwarding unit.
+
+2026-12-09 (23:57 run, committed just after midnight)
+-----------------------------------------------------
+Steps completed: 29, 30, 31 (31/45). The pipelined core exists and
+already handles data hazards between ALU instructions; load-use stalls
+and branch flushes are next.
+
+Commits:
+- a0e2cf9 pipe: rtl/core_pipe.sv, a 5-stage IF/ID/EX/MEM/WB core with
+  the same memory interface as core_sc. Each pipeline register has a
+  valid bit and every side effect is gated by it. Branches and jumps
+  redirect the PC from EX. When ECALL/EBREAK reaches ID fetch stops
+  for good; when it reaches WB, halt goes high and MEM/WB freezes.
+  tb_core_run now drives either core (-DCORE_PIPE), tracing the WB
+  stage, and reports instructions and cycles separately.
+  programs/pipe/nohazard.s (dependencies 4 apart, NOPs after
+  branches) is checked on core_pipe, core_sc and the ISS by
+  make pipe_nohazard: 39 instructions on core_sc, 49 retired (10
+  delay-slot NOPs) in 53 cycles on the pipeline.
+- 694ae49 regfile: BYPASS parameter for write-before-read; core_pipe
+  uses it, so the minimum dependency distance drops to 3.
+  tb_regfile checks a BYPASS=1 instance next to the plain one
+  (directed cases plus 2000 random cycles). programs/pipe/bypass.s
+  runs at exactly 3-slot spacing.
+- (this commit) forward: rtl/forward.sv picks MEM, WB or the register
+  file for each EX operand (MEM wins, x0 never forwarded, bubbles and
+  non-writing instructions never forward). The forwarded values feed
+  the ALU, the branch comparator and the store data. tb_forward:
+  10 directed cases + 20000 random against a separately written
+  model (40,020 checks). programs/pipe/forward.s has back-to-back
+  dependencies of every kind, including load data forwarded from WB.
+
+Tests: make test passes: 19 testbench runs, 3 pipeline program runs
+(each on core_pipe, core_sc and the ISS), 7 lockstep runs, 50 random
+seeds, all Python unit tests. Mutation checks (throwaway builds, not
+committed): with the register-file bypass disabled bypass.s never
+halts (the loop's bne reads a stale counter); with forwarding forced
+off forward.s goes wrong from its second instruction. arith.s fails on
+the hazard-free pipeline, as expected, until steps 32-33.
+
+Design decisions:
+- The pipeline gets its own core (core_pipe) rather than replacing
+  core_sc, so the CPI comparison in step 39 can run both.
+- One harness for both cores: RET_* macros name the retiring
+  instruction's fields, so the trace format, expectation files and the
+  lockstep checker work unchanged on the pipeline.
+- MEM->EX forwards only the ALU result or link address, not load data
+  (which would put the memory read and the ALU in one combinational
+  path). Load-use pairs will stall one cycle in step 32 and get the
+  data from WB, the classic textbook design.
+- The regfile bypass is a parameter, default off: in core_sc the
+  write data depends combinationally on the read data, so a bypass
+  would be a combinational loop.
+- Pipeline test programs check final state, not lockstep traces: until
+  branches flush, the pipeline retires the two delay-slot NOPs that
+  the ISS never runs.
+
+Next: step 32 load-use hazard detection and stall, step 33 branch and
+jump flush, then step 34 runs every existing program on the pipeline.

@@ -1,0 +1,26 @@
+# forward.s final state, worked out by hand.
+pc  00000090                # done: ecall (instruction 36)
+x1  00000001
+x2  00000003
+x3  00000004
+x4  00000001
+x5  00000009
+x6  00000012                # 9 + 9
+x7  00000001                # x0 stayed 0
+x8  00000300
+x9  fffffffe
+x10 00000012
+x11 00000001
+x12 00000024                # 18 + 18
+x13 fffffffe
+x14 00000000
+x15 80000000
+x16 f8000000
+x17 00000005
+x18 00000005
+x19 00000000
+x20 0000007c                # auipc (instruction 31)
+x21 00000084                # jalr link (instruction 33)
+x22 00000000                # neither the skipped instruction nor `bad` ran
+mem 00000300 00000012
+mem 00000304 fffffffe

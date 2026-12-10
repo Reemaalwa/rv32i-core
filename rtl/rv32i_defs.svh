@@ -48,4 +48,9 @@
 `define WB_MEM 2'd1
 `define WB_PC4 2'd2
 
+// Pipeline forwarding select (2 bits), see forward.sv
+`define FWD_NONE 2'd0
+`define FWD_MEM  2'd1
+`define FWD_WB   2'd2
+
 `endif

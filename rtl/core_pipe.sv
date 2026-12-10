@@ -18,17 +18,20 @@
 //    +---------- redirect (taken branch, JAL, JALR) from EX         |
 //                         +------------- regfile write -------------+
 //
+// Data hazards: a result reaches a dependent instruction by
+//   - forwarding MEM -> EX   (the very next instruction),
+//   - forwarding WB  -> EX   (two instructions later; also load data),
+//   - the register file's write-before-read bypass, WB -> ID (three later),
+//   - the register file itself after that.
 // Hazards are only partly handled so far. A program is only correct on
-// this core if it keeps dependent instructions far enough apart:
-//   - data: a register written by one instruction may be read by an
-//     instruction at least 3 slots later (2 independent instructions or
-//     NOPs in between): the reader is then in ID while the writer is in
-//     WB, and the register file's write-before-read bypass hands it the
-//     value being written (without the bypass it would take 4 slots);
+// this core if it follows two rules:
+//   - load-use: the instruction right after a load may not use the loaded
+//     register (load data is only forwarded from WB, not MEM); the
+//     load-use stall comes in step 32;
 //   - control: the two instructions after a taken branch or a jump are
 //     already in IF and ID when EX redirects the PC, and they still run
 //     (like two delay slots), so programs fill them with NOPs.
-// Steps 31-33 remove the remaining restrictions one by one.
+// Steps 32-33 remove these two restrictions.
 //
 // Halting: when ECALL/EBREAK reaches ID, fetch stops for good (the PC
 // freezes and bubbles enter ID), so nothing after it can change state.
@@ -119,13 +122,34 @@ module core_pipe (
     logic [31:0] ex_a, ex_b, ex_y, ex_pc4;
     logic        ex_zero, ex_br_taken;
 
+    // Forwarding: rs1/rs2 come from the instruction in MEM or WB when it
+    // is writing that register, else from the value read in ID. Everything
+    // in EX that uses rs1/rs2 (ALU, comparator, store data) sees the
+    // forwarded value.
+    logic [1:0]  fwd_a, fwd_b;
+    logic [31:0] mem_fwd_val, ex_rs1_fwd, ex_rs2_fwd;
+    logic        mem_valid, mem_reg_write;
+    logic [4:0]  mem_rd;
+
+    forward fw (
+        .ex_rs1(ex_rs1), .ex_rs2(ex_rs2), .mem_valid(mem_valid),
+        .mem_reg_write(mem_reg_write), .mem_rd(mem_rd), .wb_valid(wb_valid),
+        .wb_reg_write(wb_reg_write), .wb_rd(wb_rd), .fwd_a(fwd_a),
+        .fwd_b(fwd_b)
+    );
+
+    assign ex_rs1_fwd = (fwd_a == `FWD_MEM) ? mem_fwd_val :
+                        (fwd_a == `FWD_WB)  ? wb_val      : ex_rs1_val;
+    assign ex_rs2_fwd = (fwd_b == `FWD_MEM) ? mem_fwd_val :
+                        (fwd_b == `FWD_WB)  ? wb_val      : ex_rs2_val;
+
     assign ex_a = (ex_a_sel == `A_PC)   ? ex_pc :
-                  (ex_a_sel == `A_ZERO) ? 32'd0 : ex_rs1_val;
-    assign ex_b = (ex_b_sel == `B_IMM)  ? ex_imm : ex_rs2_val;
+                  (ex_a_sel == `A_ZERO) ? 32'd0 : ex_rs1_fwd;
+    assign ex_b = (ex_b_sel == `B_IMM)  ? ex_imm : ex_rs2_fwd;
     assign ex_pc4 = ex_pc + 32'd4;
 
     alu alu_i (.op(ex_alu_op), .a(ex_a), .b(ex_b), .y(ex_y), .zero(ex_zero));
-    branch_cmp bc (.funct3(ex_instr[14:12]), .a(ex_rs1_val), .b(ex_rs2_val),
+    branch_cmp bc (.funct3(ex_instr[14:12]), .a(ex_rs1_fwd), .b(ex_rs2_fwd),
                    .taken(ex_br_taken));
 
     // The ALU computes every target (pc + imm, or rs1 + imm for JALR).
@@ -133,12 +157,10 @@ module core_pipe (
                          (ex_jal || ex_jalr || (ex_branch && ex_br_taken));
     assign redirect_pc = ex_jalr ? {ex_y[31:1], 1'b0} : ex_y;
 
-    // EX/MEM
-    logic        mem_valid;
+    // EX/MEM (mem_valid, mem_reg_write, mem_rd declared above)
     logic [31:0] mem_pc, mem_instr, mem_y, mem_pc4, mem_rs2_val;
-    logic [4:0]  mem_rd;
     logic [1:0]  mem_wb_sel;
-    logic        mem_reg_write, mem_mem_read, mem_mem_write, mem_halt;
+    logic        mem_mem_read, mem_mem_write, mem_halt;
 
     // ======================================================================
     // MEM
@@ -149,9 +171,14 @@ module core_pipe (
     assign dmem_we     = mem_valid && mem_mem_write;
     assign dmem_re     = mem_valid && mem_mem_read;
 
+    // Value forwarded from MEM to EX: the ALU result or JAL/JALR link.
+    // A load's data is not forwarded from here (it arrives late in the
+    // cycle from memory); a load-use pair must be one slot further apart
+    // so the data comes from WB instead.
+    assign mem_fwd_val = (mem_wb_sel == `WB_PC4) ? mem_pc4 : mem_y;
+
     logic [31:0] mem_result;
-    assign mem_result = (mem_wb_sel == `WB_MEM) ? dmem_rdata :
-                        (mem_wb_sel == `WB_PC4) ? mem_pc4    : mem_y;
+    assign mem_result = (mem_wb_sel == `WB_MEM) ? dmem_rdata : mem_fwd_val;
 
     // MEM/WB (the store fields are kept for the commit trace only)
     logic [31:0] wb_pc, wb_instr;
@@ -215,7 +242,7 @@ module core_pipe (
             mem_instr     <= ex_instr;
             mem_y         <= ex_y;
             mem_pc4       <= ex_pc4;
-            mem_rs2_val   <= ex_rs2_val;
+            mem_rs2_val   <= ex_rs2_fwd;
             mem_rd        <= ex_rd;
             mem_wb_sel    <= ex_wb_sel;
             mem_reg_write <= ex_reg_write;
