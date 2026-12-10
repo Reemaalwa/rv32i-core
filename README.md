@@ -25,6 +25,7 @@ programs/ assembly test programs (.s) and their expected final
 tools/rvasm.py  RV32I assembler (Python 3, no dependencies)
 tools/rviss.py  golden-model instruction set simulator
 tools/lockstep.py  RTL-vs-ISS commit-trace comparison
+tools/rvgen.py  constrained-random test-program generator
 build/ simulation outputs and assembled programs (ignored by git)
 ```
 
@@ -143,6 +144,28 @@ FAIL lockstep build/prog/arith.hex: divergence at instruction 17:
   - register write: rtl x15 <- 00000001, iss x15 <- 00000000
 ```
 
+### Random programs
+
+`tools/rvgen.py` writes a constrained-random assembly program from a seed
+(same seed, same program). Each program uses every kind of RV32I
+instruction with random registers, corner-biased immediates and data, but
+is built to be safe: loads and stores go through one base register (x31)
+into a 256-byte buffer with aligned offsets, branches and jumps only go
+forwards except the back edge of short counted loops (counter x30), and
+JALR targets come from an `auipc` just before (sometimes with an odd
+offset, to check bit 0 is cleared). Every program ends in ECALL or EBREAK.
+
+```
+make gen SEED=42            # writes build/rand/seed42.s
+make run PROG=build/rand/seed42.s
+```
+
+Its unit tests (`make test_gen`) run 12 seeds on the ISS and check that
+each halts, executes no illegal instruction, keeps every access aligned
+and inside the buffer, only writes the reserved registers where allowed,
+takes and skips plenty of branches, and that together they cover all 40
+RV32I instructions.
+
 ## Progress
 
 See [PROJECT.md](PROJECT.md) for the full 45-step plan.
@@ -160,7 +183,9 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       (halt, PC + all registers) and at the end (whole data memory) against
       a reference model on directed and random programs, plus a harness
       that runs program files to halt and checks their final state
-- [ ] Software tooling (10/13): golden-model ISS (`tools/rviss.py`) that
+- [ ] Software tooling (11/13): constrained-random program generator
+      (`tools/rvgen.py`, 10 unit tests, covers all 40 instructions);
+      golden-model ISS (`tools/rviss.py`) that
       runs assembly or hex images, writes a commit trace and checks
       expectation files (agrees with every program's `.expect` and with
       the RTL's instruction counts), with 30 unit tests; RTL commit trace

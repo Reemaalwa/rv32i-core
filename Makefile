@@ -34,7 +34,7 @@ PROG_RUNS := $(addprefix prog_,$(PROGRAMS))
 # instruction by instruction, against the golden-model ISS.
 LOCKSTEP_RUNS := $(addprefix lockstep_,$(PROGRAMS))
 
-.PHONY: test test_py test_asm test_iss test_lockstep clean run iss $(TESTS) $(RUNS) \
+.PHONY: test test_py test_asm test_iss test_lockstep test_gen gen clean run iss $(TESTS) $(RUNS) \
         $(PROG_RUNS) $(LOCKSTEP_RUNS)
 .SECONDARY:
 
@@ -51,6 +51,16 @@ test_iss:
 	$(PYTHON) -m unittest discover -s tools/tests -p test_rviss.py
 test_lockstep:
 	$(PYTHON) -m unittest discover -s tools/tests -p test_lockstep.py
+test_gen:
+	$(PYTHON) -m unittest discover -s tools/tests -p test_rvgen.py
+
+# make gen SEED=n [BLOCKS=n]: write the random program for one seed to
+# build/rand/seed<n>.s (tools/rvgen.py).
+gen:
+	$(if $(SEED),,$(error usage: make gen SEED=<n> [BLOCKS=<n>]))
+	@mkdir -p build/rand
+	$(PYTHON) tools/rvgen.py --seed $(SEED) $(if $(BLOCKS),--blocks $(BLOCKS)) \
+	    -o build/rand/seed$(SEED).s
 
 $(TESTS): %: build/%.vvp
 	$(VVP) -n $<
