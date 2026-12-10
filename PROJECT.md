@@ -48,7 +48,7 @@ Run everything with `make test`.
 - [x] 24. RTL commit-trace output (pc, instruction, rd write) per retired instruction
 - [x] 25. Lockstep checker: compare RTL trace against ISS trace
 - [x] 26. Constrained-random instruction program generator
-- [ ] 27. Random regression (many seeds) wired into `make test`
+- [x] 27. Random regression (many seeds) wired into `make test`
 - [ ] 28. Memory-mapped `tohost` console output for printing from programs
 
 ### Pipelined core

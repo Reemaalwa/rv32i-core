@@ -34,12 +34,21 @@ PROG_RUNS := $(addprefix prog_,$(PROGRAMS))
 # instruction by instruction, against the golden-model ISS.
 LOCKSTEP_RUNS := $(addprefix lockstep_,$(PROGRAMS))
 
-.PHONY: test test_py test_asm test_iss test_lockstep test_gen gen clean run iss $(TESTS) $(RUNS) \
+.PHONY: test test_py test_asm test_iss test_lockstep test_gen test_regress gen regress clean run iss $(TESTS) $(RUNS) \
         $(PROG_RUNS) $(LOCKSTEP_RUNS)
 .SECONDARY:
 
-test: test_py $(TESTS) $(RUNS) $(PROG_RUNS) $(LOCKSTEP_RUNS)
-	@echo "All $(words $(TESTS) $(RUNS) $(PROG_RUNS)) testbench runs, $(words $(LOCKSTEP_RUNS)) RTL-vs-ISS lockstep runs and the Python unit tests passed."
+test: test_py $(TESTS) $(RUNS) $(PROG_RUNS) $(LOCKSTEP_RUNS) regress
+	@echo "All $(words $(TESTS) $(RUNS) $(PROG_RUNS)) testbench runs, $(words $(LOCKSTEP_RUNS)) RTL-vs-ISS lockstep runs, $(SEEDS) random lockstep seeds and the Python unit tests passed."
+
+# Random lockstep regression: SEEDS constrained-random programs (tools/rvgen.py)
+# starting at seed START, each run on the RTL and compared with the ISS.
+#   make regress SEEDS=500 START=1000 [BLOCKS=120]
+SEEDS ?= 50
+START ?= 1
+regress: build/tb_core_run.vvp
+	$(PYTHON) tools/regress.py --seeds $(SEEDS) --start $(START) \
+	    $(if $(BLOCKS),--blocks $(BLOCKS)) --sim "$(VVP) -n $<"
 
 # Python unit tests (stdlib unittest, no dependencies): all of them, or
 # just the assembler's or the ISS's.
@@ -53,6 +62,8 @@ test_lockstep:
 	$(PYTHON) -m unittest discover -s tools/tests -p test_lockstep.py
 test_gen:
 	$(PYTHON) -m unittest discover -s tools/tests -p test_rvgen.py
+test_regress:
+	$(PYTHON) -m unittest discover -s tools/tests -p test_regress.py
 
 # make gen SEED=n [BLOCKS=n]: write the random program for one seed to
 # build/rand/seed<n>.s (tools/rvgen.py).

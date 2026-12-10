@@ -26,6 +26,7 @@ tools/rvasm.py  RV32I assembler (Python 3, no dependencies)
 tools/rviss.py  golden-model instruction set simulator
 tools/lockstep.py  RTL-vs-ISS commit-trace comparison
 tools/rvgen.py  constrained-random test-program generator
+tools/regress.py  random RTL-vs-ISS regression over many seeds
 build/ simulation outputs and assembled programs (ignored by git)
 ```
 
@@ -166,6 +167,39 @@ and inside the buffer, only writes the reserved registers where allowed,
 takes and skips plenty of branches, and that together they cover all 40
 RV32I instructions.
 
+### Random regression
+
+`tools/regress.py` ties it together: for each seed it generates a
+program, assembles it, runs it on the RTL with a commit trace and checks
+that trace against the ISS in lockstep. `make test` runs 50 seeds (about
+7,000 instructions, a few seconds); ask for more with
+
+```
+make regress SEEDS=1000 START=5000 [BLOCKS=120]
+```
+
+Passing seeds leave no files behind. A failing seed keeps its `.s`,
+`.hex`, `.dmem` and `.trace` in `build/rand/` and the report shows the
+divergence and the commands that reproduce it. As a check that it finds
+real bugs, SRA was broken for a shift amount of 31 only: the directed
+programs did not notice, while the regression flagged seeds 32, 37 and 45
+of the first 50:
+
+```
+FAIL seed 45: divergence at instruction 47:
+       000000b4 00a649b3 x19 471bdf0c
+  rtl  000000b8 4155dab3 x21 00000001
+  iss  000000b8 4155dab3 x21 ffffffff
+  - register write: rtl x21 <- 00000001, iss x21 <- ffffffff
+reproduce with:
+  python3 tools/rvgen.py --seed 45 --blocks 60 -o build/rand/seed45.s
+  ...
+```
+
+The driver's own tests (`make test_regress`) swap the RTL for a fake
+simulator that injects faults (a flipped result bit, a crash, a missing
+trace), so failure reporting is tested too.
+
 ## Progress
 
 See [PROJECT.md](PROJECT.md) for the full 45-step plan.
@@ -183,7 +217,10 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       (halt, PC + all registers) and at the end (whole data memory) against
       a reference model on directed and random programs, plus a harness
       that runs program files to halt and checks their final state
-- [ ] Software tooling (11/13): constrained-random program generator
+- [ ] Software tooling (12/13): random lockstep regression
+      (`tools/regress.py`, 50 seeds in `make test`, 200 seeds and
+      28,866 instructions clean, 7 unit tests with fault injection);
+      constrained-random program generator
       (`tools/rvgen.py`, 10 unit tests, covers all 40 instructions);
       golden-model ISS (`tools/rviss.py`) that
       runs assembly or hex images, writes a commit trace and checks
