@@ -271,7 +271,13 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       independent decoder, pseudo-op expansions, `li` on 2000+ random
       values, error messages, and bit-exact agreement with the old
       hand-encoded programs. Test programs are now written in assembly
-- [ ] Pipelined core (3/12): forwarding unit (`rtl/forward.sv`, MEM->EX
+- [ ] Pipelined core (4/12): load-use hazard unit (`rtl/hazard.sv`)
+      stalls an instruction that reads a just-loaded register for one
+      cycle (only real rs1/rs2 readers, never x0; `tb_hazard` checks
+      20,000 cases against a separate model), so a load can be used
+      straight away (`programs/pipe/loaduse.s`: ALU operands, store data
+      and address, pointer chasing, branch and JALR operands);
+      forwarding unit (`rtl/forward.sv`, MEM->EX
       and WB->EX with MEM taking priority, never x0; `tb_forward` checks
       40,000 cases against a separate model) feeding the ALU, branch
       comparator and store data, so back-to-back dependent instructions
@@ -285,6 +291,6 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       (`-DCORE_PIPE`), tracing the WB stage on the pipeline. Each
       `programs/pipe/*.s` program reaches the same hand-checked state on
       the pipeline, `core_sc` and the ISS (`make pipe_<name>`). Still to
-      come: load-use stall and branch flush, after which every normal
-      program runs unchanged on the pipeline
+      come: branch flush, after which every normal program runs
+      unchanged on the pipeline
 - [ ] Quality and docs (0/5)

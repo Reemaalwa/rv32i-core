@@ -1,0 +1,30 @@
+# Expected final state of programs/pipe/loaduse.s, worked out by hand.
+pc 000000a0
+x5 00000204          # t0  pointer from 0x200
+x6 00000208          # t1  pointer chase
+x7 00000029          # t2  pointer chase: 41
+x8 00000200          # s0
+x10 0000002a         # a0  41 + 1 (rs1)
+x11 00000005         # a1  0 - (-5) (rs2)
+x12 00000052         # a2  41 + 41 (both)
+x29 00000029         # t4
+x30 00000029         # t5
+x31 00000204         # t6
+x18 ffffff80         # s2  lb of 0x80
+x13 fffffff8         # a3  0xffffff80 >> 4 (arithmetic)
+x14 00000000         # a4  the load into x0 was discarded
+x21 fffffffb         # s5  -5
+x15 00000000         # a5  skipped by the taken bltz
+x22 00000070         # s6  address of done, loaded
+x1 00000064          # ra  link from the jalr at 0x60
+x16 00000000         # a6  skipped by the jalr
+x23 00000238         # s7  arr + 16 after the loop
+x24 00000000         # s8  loop counter
+x25 00000bb8         # s9  last element, 3000
+x17 00000d05         # a7  3 + 30 + 300 + 3000 = 3333
+mem 200 00000204     # data untouched
+mem 208 00000029
+mem 218 00000029     # store data straight from a load
+mem 21c 00000d05     # loop sum
+mem 220 00000000
+mem 224 0000002a     # store address straight from a load

@@ -23,15 +23,14 @@
 //   - forwarding WB  -> EX   (two instructions later; also load data),
 //   - the register file's write-before-read bypass, WB -> ID (three later),
 //   - the register file itself after that.
-// Hazards are only partly handled so far. A program is only correct on
-// this core if it follows two rules:
-//   - load-use: the instruction right after a load may not use the loaded
-//     register (load data is only forwarded from WB, not MEM); the
-//     load-use stall comes in step 32;
-//   - control: the two instructions after a taken branch or a jump are
-//     already in IF and ID when EX redirects the PC, and they still run
-//     (like two delay slots), so programs fill them with NOPs.
-// Steps 32-33 remove these two restrictions.
+// Load data is only forwarded from WB, so an instruction that uses a
+// loaded register right after the load is held in ID for one cycle by the
+// hazard unit (hazard.sv): PC and IF/ID hold, a bubble enters EX.
+//
+// Control hazards are not handled yet: the two instructions after a taken
+// branch or a jump are already in IF and ID when EX redirects the PC, and
+// they still run (like two delay slots), so programs fill them with NOPs.
+// Step 33 removes this restriction.
 //
 // Halting: when ECALL/EBREAK reaches ID, fetch stops for good (the PC
 // freezes and bubbles enter ID), so nothing after it can change state.
@@ -109,11 +108,21 @@ module core_pipe (
 
     // ID/EX
     logic        ex_valid;
+    logic        ex_mem_read;
+    logic [4:0]  ex_rd;
+
+    // Load-use stall: the instruction in ID reads the register a load in
+    // EX is about to fetch from memory.
+    logic        stall;
+    hazard hz (
+        .id_valid(id_valid), .id_instr(id_instr), .ex_valid(ex_valid),
+        .ex_mem_read(ex_mem_read), .ex_rd(ex_rd), .load_use(stall)
+    );
     logic [31:0] ex_pc, ex_instr, ex_rs1_val, ex_rs2_val, ex_imm;
-    logic [4:0]  ex_rs1, ex_rs2, ex_rd;
+    logic [4:0]  ex_rs1, ex_rs2;
     logic [3:0]  ex_alu_op;
     logic [1:0]  ex_a_sel, ex_wb_sel;
-    logic        ex_b_sel, ex_reg_write, ex_mem_read, ex_mem_write;
+    logic        ex_b_sel, ex_reg_write, ex_mem_write;
     logic        ex_branch, ex_jal, ex_jalr, ex_halt;
 
     // ======================================================================
@@ -173,8 +182,8 @@ module core_pipe (
 
     // Value forwarded from MEM to EX: the ALU result or JAL/JALR link.
     // A load's data is not forwarded from here (it arrives late in the
-    // cycle from memory); a load-use pair must be one slot further apart
-    // so the data comes from WB instead.
+    // cycle from memory); the load-use stall keeps a dependent instruction
+    // out of EX until the load is in WB, so its data comes from there.
     assign mem_fwd_val = (mem_wb_sel == `WB_PC4) ? mem_pc4 : mem_y;
 
     logic [31:0] mem_result;
@@ -206,16 +215,22 @@ module core_pipe (
             wb_valid   <= 1'b0;
         end else begin
             // ---- IF -> ID ----
+            // On a load-use stall the PC and IF/ID hold their contents.
+            // (A stall and a redirect never coincide: a stall needs a load
+            // in EX, and a load does not redirect.)
             if (redirect)        pc <= redirect_pc;
-            else if (!fetch_stop && !(id_valid && d_halt)) pc <= pc + 32'd4;
+            else if (!stall && !fetch_stop && !(id_valid && d_halt))
+                pc <= pc + 32'd4;
             if (id_valid && d_halt) fetch_stop <= 1'b1;
 
-            id_valid <= !fetch_stop && !(id_valid && d_halt);
-            id_pc    <= pc;
-            id_instr <= imem_rdata;
+            if (!stall) begin
+                id_valid <= !fetch_stop && !(id_valid && d_halt);
+                id_pc    <= pc;
+                id_instr <= imem_rdata;
+            end
 
-            // ---- ID -> EX ----
-            ex_valid     <= id_valid;
+            // ---- ID -> EX (a bubble while ID is stalled) ----
+            ex_valid     <= id_valid && !stall;
             ex_pc        <= id_pc;
             ex_instr     <= id_instr;
             ex_rs1_val   <= id_rs1_val;
