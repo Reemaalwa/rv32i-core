@@ -72,7 +72,13 @@ first) or a ready-made `.hex` image:
 make run PROG=programs/sum.s
 make run PROG=programs/array_sum.s EXPECT=programs/array_sum.expect
 make run PROG=my.hex DMEM=my.dmem DUMP=build/my.state  # write pc + x1..x31
+make run PROG=programs/calls.s TRACE=build/calls.trace  # commit trace
 ```
+
+`TRACE=` (plusarg `+trace=`) writes the RTL's commit trace: one line per
+executed instruction with its pc, encoding, register write-back and store,
+in the same format as the ISS (below). `make test` checks the trace of
+`programs/sum.s` line for line against `tb/data/sum.trace`.
 
 Expectation files list only what should be checked, one item per line:
 
@@ -134,10 +140,12 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       (halt, PC + all registers) and at the end (whole data memory) against
       a reference model on directed and random programs, plus a harness
       that runs program files to halt and checks their final state
-- [ ] Software tooling (8/13): golden-model ISS (`tools/rviss.py`) that
+- [ ] Software tooling (9/13): golden-model ISS (`tools/rviss.py`) that
       runs assembly or hex images, writes a commit trace and checks
       expectation files (agrees with every program's `.expect` and with
-      the RTL's instruction counts), with 30 unit tests; assembled program tests (`arith.s`:
+      the RTL's instruction counts), with 30 unit tests; RTL commit trace
+      (`+trace=`) in the same format, checked against a golden trace;
+      assembled program tests (`arith.s`:
       every ALU instruction, 32 hand-checked final values; `loadstore.s`:
       every load/store width, sign/zero extension, sub-word stores merged
       into words, negative offsets, 33 checks; `loops.s`: count-up,

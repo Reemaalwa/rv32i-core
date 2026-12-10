@@ -45,7 +45,7 @@ Run everything with `make test`.
 - [x] 21. Program test: function calls and stack with JAL/JALR
 - [x] 22. Python golden-model ISS
 - [x] 23. ISS unit tests
-- [ ] 24. RTL commit-trace output (pc, instruction, rd write) per retired instruction
+- [x] 24. RTL commit-trace output (pc, instruction, rd write) per retired instruction
 - [ ] 25. Lockstep checker: compare RTL trace against ISS trace
 - [ ] 26. Constrained-random instruction program generator
 - [ ] 27. Random regression (many seeds) wired into `make test`

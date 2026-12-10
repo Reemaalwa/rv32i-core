@@ -4,6 +4,7 @@
 #   make prog_sum    assemble programs/sum.s, run it on the core and check
 #                    programs/sum.expect
 #   make run PROG=programs/sum.s [DMEM=file] [EXPECT=file] [DUMP=file]
+#            [TRACE=file]
 #                    run a program (.s source or .hex image) to halt and
 #                    print the registers
 #   make iss PROG=programs/sum.s [DMEM=file] [EXPECT=file] [TRACE=file]
@@ -22,7 +23,7 @@ HDRS  := $(wildcard rtl/*.svh)
 TESTS := tb_alu tb_regfile tb_immgen tb_decoder tb_branch_cmp tb_imem tb_dmem \
          tb_core_sc
 # Extra runs of an already-built testbench with different plusargs.
-RUNS  := tb_imem_alt
+RUNS  := tb_imem_alt trace_sum
 
 # Program tests: programs/<name>.s is assembled into build/prog/<name>.hex
 # (instructions) and build/prog/<name>.dmem (data), run on the core via
@@ -58,6 +59,13 @@ $(PROG_RUNS): prog_%: build/tb_core_run.vvp build/prog/%.hex programs/%.expect
 	$(VVP) -n $< +quiet +imem=build/prog/$*.hex +dmem=build/prog/$*.dmem \
 	    +expect=programs/$*.expect
 
+# The RTL commit trace of programs/sum.s must match a checked-in golden
+# trace line for line (CRLF from Icarus on Windows is ignored).
+trace_sum: build/tb_core_run.vvp build/prog/sum.hex
+	$(VVP) -n $< +quiet +imem=build/prog/sum.hex +dmem=build/prog/sum.dmem 	    +trace=build/sum.trace
+	diff --strip-trailing-cr -u tb/data/sum.trace build/sum.trace
+	@echo "PASS trace_sum (RTL commit trace matches tb/data/sum.trace)"
+
 # make run: a .s source is assembled to build/run.hex / build/run.dmem first.
 RUN_ASM  := $(filter %.s,$(PROG))
 RUN_HEX  := $(if $(RUN_ASM),build/run.hex,$(PROG))
@@ -67,7 +75,7 @@ run: build/tb_core_run.vvp
 	$(if $(PROG),,$(error usage: make run PROG=<file.s or file.hex>))
 	$(if $(RUN_ASM),$(PYTHON) $(ASM) $(PROG) -o build/run.hex --dmem build/run.dmem)
 	$(VVP) -n $< +imem=$(RUN_HEX) $(if $(RUN_DMEM),+dmem=$(RUN_DMEM)) \
-	    $(if $(EXPECT),+expect=$(EXPECT)) $(if $(DUMP),+dump=$(DUMP))
+	    $(if $(EXPECT),+expect=$(EXPECT)) $(if $(DUMP),+dump=$(DUMP)) 	    $(if $(TRACE),+trace=$(TRACE))
 
 # make iss: same program, golden-model ISS (tools/rviss.py, plain Python).
 iss:

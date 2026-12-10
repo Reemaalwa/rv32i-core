@@ -10,6 +10,8 @@
 //   +max_cycles=<n>   give up after n cycles (default 100000)
 //   +expect=<file>    check the final state against an expectation file
 //   +dump=<file>      write the final state in the expectation-file format
+//   +trace=<file>     write a commit trace, one line per executed
+//                     instruction (format below, shared with tools/rviss.py)
 //   +quiet            do not print the register table
 //
 // Expectation / dump file format, one item per line, `#` starts a comment:
@@ -46,7 +48,8 @@ module tb_core_run;
 
     always #5 clk = ~clk;
 
-    string imem_file, dmem_file, expect_file, dump_file;
+    string imem_file, dmem_file, expect_file, dump_file, trace_file;
+    int    trace_fd = 0;
     int    max_cycles = 100000;
     int    errors = 0, checks = 0;
 
@@ -142,6 +145,32 @@ module tb_core_run;
         $fclose(fd);
     endtask
 
+    // Commit trace: one line for the instruction the core executes this
+    // cycle, in the same format as tools/rviss.py --trace:
+    //   <pc> <instr>[ x<rd> <value>][ s<b|h|w> <addr> <data>]
+    // The register field is the write-back value (x0 writes are dropped);
+    // the store field is the byte address and the data masked to the store
+    // width. The halting ECALL/EBREAK gets a line with neither field.
+    task automatic trace_commit();
+        string       s;
+        logic [31:0] sdata;
+        s = $sformatf("%h %h", dut.pc, dut.instr);
+        if (dut.reg_write && dut.rd != 5'd0)
+            s = {s, $sformatf(" x%0d %h", dut.rd, dut.wb_val)};
+        if (dut.dmem_we) begin
+            case (dut.dmem_funct3[1:0])
+                2'b00:   sdata = {24'd0, dut.dmem_wdata[7:0]};
+                2'b01:   sdata = {16'd0, dut.dmem_wdata[15:0]};
+                default: sdata = dut.dmem_wdata;
+            endcase
+            s = {s, $sformatf(" s%s %h %h",
+                              (dut.dmem_funct3[1:0] == 2'b00) ? "b" :
+                              (dut.dmem_funct3[1:0] == 2'b01) ? "h" : "w",
+                              dut.dmem_addr, sdata)};
+        end
+        $fdisplay(trace_fd, "%s", s);
+    endtask
+
     task automatic print_regs();
         for (int r = 0; r < 32; r += 4)
             $display("  x%-2d %h   x%-2d %h   x%-2d %h   x%-2d %h",
@@ -159,14 +188,27 @@ module tb_core_run;
         if ($value$plusargs("dmem=%s", dmem_file))
             $readmemh(dmem_file, dm.mem);
 
+        if ($value$plusargs("trace=%s", trace_file)) begin
+            trace_fd = $fopen(trace_file, "w");
+            if (trace_fd == 0)
+                $fatal(1, "tb_core_run: cannot write trace file %s", trace_file);
+        end
+
         rst = 1;
         @(posedge clk); @(posedge clk);
         @(negedge clk) rst = 0;
+        // At each falling edge the current instruction's control and data
+        // signals are settled; it commits at the next rising edge.
+        // (Icarus has no `break`, so the trace of the halting instruction
+        // is written after the loop.)
         cycles = 0;
         while (!halt && cycles < max_cycles) begin
+            if (trace_fd != 0) trace_commit();
             @(negedge clk);
             cycles++;
         end
+        if (trace_fd != 0 && halt) trace_commit();
+        if (trace_fd != 0) $fclose(trace_fd);
 
         if (!halt)
             fail($sformatf("%s: no ECALL/EBREAK within %0d cycles (pc=%h)",
