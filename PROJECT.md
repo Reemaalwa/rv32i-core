@@ -52,7 +52,7 @@ Run everything with `make test`.
 - [x] 28. Memory-mapped `tohost` console output for printing from programs
 
 ### Pipelined core
-- [ ] 29. 5-stage pipeline: IF/ID/EX/MEM/WB stage registers (no hazards handled)
+- [x] 29. 5-stage pipeline: IF/ID/EX/MEM/WB stage registers (no hazards handled)
 - [ ] 30. Register-file write-before-read bypass
 - [ ] 31. Forwarding unit (EX/MEM and MEM/WB -> EX) + unit test
 - [ ] 32. Load-use hazard detection and stall

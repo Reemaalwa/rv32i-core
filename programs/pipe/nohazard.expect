@@ -1,0 +1,28 @@
+# nohazard.s final state, worked out by hand.
+pc  000000d8                # done: ecall (instruction 54)
+x1  00000005
+x2  fffffffd
+x3  12345000
+x4  00000100
+x5  00000002                # 5 + -3
+x6  00000008                # 5 - -3
+x7  fffffff8                # 5 ^ 0xfffffffd
+x8  12345678
+x9  00000001                # sltu 5, 0xfffffffd
+x10 00000000                # slt 5, -3
+x11 12345678                # lw
+x12 00000078                # lb of 0x78
+x13 0000fffd                # lhu
+x14 fffffffd                # lh
+x15 fffffffe                # -3 >> 1 (arithmetic)
+x16 123456f0                # 0x12345678 + 0x78
+x17 00000054                # auipc at `here` (instruction 21)
+x18 0000005c                # jal link: here + 8
+x20 00000007
+x21 00000007
+x22 00000000                # no skipped instruction ran
+x23 000000cc                # jalr link (instruction 51)
+x24 000000b8                # auipc at b3 (instruction 46)
+mem 00000100 12345678
+mem 00000104 00000500       # sb 5 at 0x105
+mem 00000108 fffd0000       # sh 0xfffd at 0x10a

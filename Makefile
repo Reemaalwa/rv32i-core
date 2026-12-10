@@ -7,6 +7,9 @@
 #            [TRACE=file] [CONSOLE=file]
 #                    run a program (.s source or .hex image) to halt and
 #                    print the registers (and its console output)
+#   make pipe_nohazard
+#                    run programs/pipe/nohazard.s on the pipelined core (and
+#                    on core_sc and the ISS) and check its .expect file
 #   make iss PROG=programs/sum.s [DMEM=file] [EXPECT=file] [TRACE=file]
 #            [CONSOLE=file]
 #                    run a program on the Python golden-model ISS instead
@@ -40,7 +43,7 @@ LOCKSTEP_RUNS := $(addprefix lockstep_,$(PROGRAMS))
 .SECONDARY:
 
 test: test_py $(TESTS) $(RUNS) $(PROG_RUNS) $(LOCKSTEP_RUNS) $(CONSOLE_RUNS) regress
-	@echo "All $(words $(TESTS) $(RUNS) $(PROG_RUNS) $(CONSOLE_RUNS)) testbench runs, $(words $(LOCKSTEP_RUNS)) RTL-vs-ISS lockstep runs, $(SEEDS) random lockstep seeds and the Python unit tests passed."
+	@echo "All $(words $(TESTS) $(RUNS) $(PROG_RUNS) $(CONSOLE_RUNS)) testbench runs, $(words $(PIPE_RUNS)) pipeline program runs, $(words $(LOCKSTEP_RUNS)) RTL-vs-ISS lockstep runs, $(SEEDS) random lockstep seeds and the Python unit tests passed."
 
 # Random lockstep regression: SEEDS constrained-random programs (tools/rvgen.py)
 # starting at seed START, each run on the RTL and compared with the ISS.
@@ -81,6 +84,7 @@ tb_imem_alt: build/tb_imem.vvp
 	$(VVP) -n $< +imem=tb/data/imem_alt.hex +alt
 
 build/prog/%.hex build/prog/%.dmem: programs/%.s $(ASM)
+	@mkdir -p $(dir $@)
 	$(PYTHON) $(ASM) $< -o build/prog/$*.hex --dmem build/prog/$*.dmem
 
 $(PROG_RUNS): prog_%: build/tb_core_run.vvp build/prog/%.hex programs/%.expect
@@ -104,6 +108,26 @@ $(CONSOLE_RUNS): console_%: build/tb_core_run.vvp build/prog/%.hex programs/%.co
 	    --console build/prog/$*.iss.out
 	diff -u programs/$*.console build/prog/$*.iss.out
 	@echo "PASS console_$* (RTL and ISS print programs/$*.console)"
+
+# Pipelined core (rtl/core_pipe.sv): tb_core_run built with -DCORE_PIPE.
+# programs/pipe/<name>.s are programs written for the pipeline as it grows;
+# each must reach programs/pipe/<name>.expect on core_pipe, on core_sc and
+# on the ISS, so a pass means the pipeline agrees with the reference.
+PIPE_PROGRAMS := $(basename $(notdir $(wildcard programs/pipe/*.s)))
+PIPE_RUNS     := $(addprefix pipe_,$(PIPE_PROGRAMS))
+.PHONY: $(PIPE_RUNS)
+test: $(PIPE_RUNS)
+
+build/tb_core_run_pipe.vvp: tb/tb_core_run.sv $(RTL) $(HDRS)
+	$(IVERILOG) $(IVFLAGS) -DCORE_PIPE -s tb_core_run -o $@ $< $(RTL)
+
+$(PIPE_RUNS): pipe_%: build/tb_core_run_pipe.vvp build/tb_core_run.vvp build/prog/pipe/%.hex programs/pipe/%.expect
+	$(VVP) -n $< +quiet +imem=build/prog/pipe/$*.hex \
+	    +dmem=build/prog/pipe/$*.dmem +expect=programs/pipe/$*.expect
+	$(VVP) -n build/tb_core_run.vvp +quiet +imem=build/prog/pipe/$*.hex \
+	    +dmem=build/prog/pipe/$*.dmem +expect=programs/pipe/$*.expect
+	$(PYTHON) $(ISS) build/prog/pipe/$*.hex --dmem build/prog/pipe/$*.dmem \
+	    --quiet --expect programs/pipe/$*.expect
 
 # The RTL commit trace of programs/sum.s must match a checked-in golden
 # trace line for line (CRLF from Icarus on Windows is ignored).

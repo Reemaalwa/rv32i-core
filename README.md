@@ -271,5 +271,12 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       independent decoder, pseudo-op expansions, `li` on 2000+ random
       values, error messages, and bit-exact agreement with the old
       hand-encoded programs. Test programs are now written in assembly
-- [ ] Pipelined core (0/12)
+- [ ] Pipelined core (1/12): 5-stage IF/ID/EX/MEM/WB pipeline
+      (`rtl/core_pipe.sv`) with valid bits per stage, branch/jump redirect
+      from EX and a clean halt (fetch stops when ECALL/EBREAK is decoded,
+      `halt` when it retires). `tb_core_run` drives either core
+      (`-DCORE_PIPE`), tracing the WB stage on the pipeline.
+      `programs/pipe/nohazard.s` (hazard-free by construction) reaches the
+      same hand-checked state on the pipeline, `core_sc` and the ISS
+      (`make pipe_nohazard`)
 - [ ] Quality and docs (0/5)
