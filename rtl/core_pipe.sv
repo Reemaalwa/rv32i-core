@@ -18,16 +18,17 @@
 //    +---------- redirect (taken branch, JAL, JALR) from EX         |
 //                         +------------- regfile write -------------+
 //
-// Hazards are NOT handled yet (step 29). A program is only correct on this
-// core if it keeps dependent instructions far enough apart:
+// Hazards are only partly handled so far. A program is only correct on
+// this core if it keeps dependent instructions far enough apart:
 //   - data: a register written by one instruction may be read by an
-//     instruction at least 4 slots later (3 independent instructions or
-//     NOPs in between), since the value is written by WB at the end of the
-//     cycle in which the reader would otherwise be in ID;
+//     instruction at least 3 slots later (2 independent instructions or
+//     NOPs in between): the reader is then in ID while the writer is in
+//     WB, and the register file's write-before-read bypass hands it the
+//     value being written (without the bypass it would take 4 slots);
 //   - control: the two instructions after a taken branch or a jump are
 //     already in IF and ID when EX redirects the PC, and they still run
 //     (like two delay slots), so programs fill them with NOPs.
-// Steps 30-33 remove these restrictions one by one.
+// Steps 31-33 remove the remaining restrictions one by one.
 //
 // Halting: when ECALL/EBREAK reaches ID, fetch stops for good (the PC
 // freezes and bubbles enter ID), so nothing after it can change state.
@@ -95,7 +96,9 @@ module core_pipe (
     logic [31:0] wb_val;
 
     logic [31:0] id_rs1_val, id_rs2_val;
-    regfile rf (
+    // Write-before-read bypass: an instruction in ID sees the value the WB
+    // stage is writing this cycle.
+    regfile #(.BYPASS(1'b1)) rf (
         .clk(clk), .rst(rst), .rs1(id_rs1), .rs2(id_rs2), .rd1(id_rs1_val),
         .rd2(id_rs2_val), .we(wb_valid && wb_reg_write), .rd(wb_rd),
         .wd(wb_val)

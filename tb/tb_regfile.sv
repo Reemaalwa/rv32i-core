@@ -1,6 +1,8 @@
 // Self-checking register file testbench.
 // Directed checks (reset, x0, write timing, port independence) followed by
-// random read/write traffic compared against a shadow array.
+// random read/write traffic compared against a shadow array. A second
+// instance with BYPASS=1 sees the same inputs and is checked throughout for
+// write-before-read behaviour.
 module tb_regfile;
     logic        clk = 0;
     logic        rst;
@@ -14,6 +16,25 @@ module tb_regfile;
 
     regfile dut (.clk(clk), .rst(rst), .rs1(rs1), .rs2(rs2), .rd1(rd1),
                  .rd2(rd2), .we(we), .rd(rd), .wd(wd));
+
+    // Same inputs into a BYPASS=1 instance (write-before-read). Its reads
+    // must equal the plain instance's, except that a read of the register
+    // being written (not x0) returns wd.
+    logic [31:0] bp_rd1, bp_rd2;
+    regfile #(.BYPASS(1'b1)) dut_bp (
+        .clk(clk), .rst(rst), .rs1(rs1), .rs2(rs2), .rd1(bp_rd1),
+        .rd2(bp_rd2), .we(we), .rd(rd), .wd(wd));
+
+    function automatic logic [31:0] bp_expect(input logic [4:0] rs);
+        if (rs == 5'd0)                 return 32'd0;
+        if (we && rd == rs)             return wd;
+        return shadow[rs];
+    endfunction
+
+    task automatic check_bypass(input string tag);
+        expect_eq({tag, " bypass rd1"}, bp_rd1, bp_expect(rs1));
+        expect_eq({tag, " bypass rd2"}, bp_rd2, bp_expect(rs2));
+    endtask
 
     always #5 clk = ~clk;
 
@@ -42,6 +63,7 @@ module tb_regfile;
             #1;
             expect_eq($sformatf("%s rd1 x%0d", tag, r), rd1, shadow[r]);
             expect_eq($sformatf("%s rd2 x%0d", tag, 31 - r), rd2, shadow[31 - r]);
+            check_bypass(tag);
         end
     endtask
 
@@ -66,9 +88,25 @@ module tb_regfile;
         we = 1; rd = 5'd7; wd = 32'h1234_5678; rs1 = 5'd7;
         #1;
         expect_eq("x7 before edge", rd1, 32'd0);
+        // ...but the bypass instance already shows it on the read port.
+        expect_eq("x7 bypass before edge", bp_rd1, 32'h1234_5678);
         @(posedge clk); #1;
         expect_eq("x7 after edge", rd1, 32'h1234_5678);
+        expect_eq("x7 bypass after edge", bp_rd1, 32'h1234_5678);
         we = 0; shadow[7] = 32'h1234_5678;
+
+        // Bypass: both ports at once, never for x0, and not when we=0.
+        @(negedge clk);
+        we = 1; rd = 5'd9; wd = 32'hCAFE_0009; rs1 = 5'd9; rs2 = 5'd9; #1;
+        expect_eq("x9 bypass both ports rd1", bp_rd1, 32'hCAFE_0009);
+        expect_eq("x9 bypass both ports rd2", bp_rd2, 32'hCAFE_0009);
+        expect_eq("x9 plain still old", rd1, 32'd0);
+        we = 0; #1;
+        expect_eq("x9 no bypass with we=0", bp_rd1, 32'd0);
+        rd = 5'd0; wd = 32'hFFFF_FFFF; we = 1; rs1 = 5'd0; rs2 = 5'd0; #1;
+        expect_eq("x0 never bypassed rd1", bp_rd1, 32'd0);
+        expect_eq("x0 never bypassed rd2", bp_rd2, 32'd0);
+        we = 0;
 
         // we=0 must not write.
         @(negedge clk);
@@ -92,6 +130,7 @@ module tb_regfile;
             #1;
             expect_eq("random rd1", rd1, shadow[rs1]);
             expect_eq("random rd2", rd2, shadow[rs2]);
+            check_bypass("random");
             @(posedge clk);
             if (we && rd != 0) shadow[rd] = wd;
         end

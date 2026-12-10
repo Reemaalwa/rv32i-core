@@ -53,7 +53,7 @@ Run everything with `make test`.
 
 ### Pipelined core
 - [x] 29. 5-stage pipeline: IF/ID/EX/MEM/WB stage registers (no hazards handled)
-- [ ] 30. Register-file write-before-read bypass
+- [x] 30. Register-file write-before-read bypass
 - [ ] 31. Forwarding unit (EX/MEM and MEM/WB -> EX) + unit test
 - [ ] 32. Load-use hazard detection and stall
 - [ ] 33. Control hazards: branch/jump resolution and pipeline flush
