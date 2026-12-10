@@ -110,6 +110,13 @@ for lockstep comparison against the RTL):
 00000010 00a12023 sw 00000200 00000037
 ```
 
+Its unit tests (`tools/tests/test_rviss.py`, `make test_iss`) check every
+instruction against hand-worked spec values (wrap-around, shift amounts,
+signed vs unsigned compares, sign/zero-extended loads, sub-word stores,
+JALR bit 0), halting, illegal instructions, the trace format, and that
+every `programs/*.s` meets its `.expect` file with the same instruction
+count the RTL reports.
+
 ## Progress
 
 See [PROJECT.md](PROJECT.md) for the full 45-step plan.
@@ -127,10 +134,10 @@ See [PROJECT.md](PROJECT.md) for the full 45-step plan.
       (halt, PC + all registers) and at the end (whole data memory) against
       a reference model on directed and random programs, plus a harness
       that runs program files to halt and checks their final state
-- [ ] Software tooling (7/13): golden-model ISS (`tools/rviss.py`) that
+- [ ] Software tooling (8/13): golden-model ISS (`tools/rviss.py`) that
       runs assembly or hex images, writes a commit trace and checks
       expectation files (agrees with every program's `.expect` and with
-      the RTL's instruction counts); assembled program tests (`arith.s`:
+      the RTL's instruction counts), with 30 unit tests; assembled program tests (`arith.s`:
       every ALU instruction, 32 hand-checked final values; `loadstore.s`:
       every load/store width, sign/zero extension, sub-word stores merged
       into words, negative offsets, 33 checks; `loops.s`: count-up,

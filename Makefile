@@ -30,15 +30,20 @@ RUNS  := tb_imem_alt
 PROGRAMS  := $(basename $(notdir $(wildcard programs/*.s)))
 PROG_RUNS := $(addprefix prog_,$(PROGRAMS))
 
-.PHONY: test test_asm clean run iss $(TESTS) $(RUNS) $(PROG_RUNS)
+.PHONY: test test_py test_asm test_iss clean run iss $(TESTS) $(RUNS) $(PROG_RUNS)
 .SECONDARY:
 
-test: test_asm $(TESTS) $(RUNS) $(PROG_RUNS)
-	@echo "All $(words $(TESTS) $(RUNS) $(PROG_RUNS)) testbench runs and the assembler unit tests passed."
+test: test_py $(TESTS) $(RUNS) $(PROG_RUNS)
+	@echo "All $(words $(TESTS) $(RUNS) $(PROG_RUNS)) testbench runs and the assembler + ISS unit tests passed."
 
-# Python unit tests for the assembler (stdlib unittest, no dependencies).
-test_asm:
+# Python unit tests (stdlib unittest, no dependencies): all of them, or
+# just the assembler's or the ISS's.
+test_py:
 	$(PYTHON) -m unittest discover -s tools/tests
+test_asm:
+	$(PYTHON) -m unittest discover -s tools/tests -p test_rvasm.py
+test_iss:
+	$(PYTHON) -m unittest discover -s tools/tests -p test_rviss.py
 
 $(TESTS): %: build/%.vvp
 	$(VVP) -n $<
